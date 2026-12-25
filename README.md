@@ -1,0 +1,153 @@
+# Agent Mandate
+
+A small layer between people's AI agents and companies. A person gives an agent a limited,
+signed permission, called a **mandate**. The layer checks it on every request, and the person
+can revoke it in one place, for every company at once.
+
+This is a learning and portfolio project, not a product. Similar protocols and products already
+exist. Every company and customer in it is invented.
+
+**Who it is for:** a person who wants an agent to act for them without giving it full access,
+and a company that wants to know what the person really allowed.
+
+## How it works
+
+```text
+              issue / revoke
+  person ─────────────────────────┐
+         (with a personal secret) │
+                                  ▼
+  agent ─────────────────────> broker ──────────────> company-a
+         request + mandate        │    only if        company-b
+                                  │    allowed
+                                  ▼                   (private network,
+                       SQLite: revokes, audit log      only the broker
+                                                       can reach it)
+```
+
+For every request, the broker checks in this order:
+
+1. The signature is real, and the mandate has not changed or expired.
+2. The person has not revoked it.
+3. It allows this action at this company.
+4. The decision is saved in the audit log.
+
+If any answer is no, or cannot be found out, the request is denied and never reaches the company.
+
+A mandate is a JWT signed with Ed25519. It says who gave it, to which agent, at which companies,
+for which actions, and until when. The companies know three actions: `read_claim`,
+`update_address` and `cancel_policy`.
+
+## Run the demo
+
+You need Docker, Go, `curl` and `jq`. Port 8080 must be free.
+
+```bash
+./scripts/demo.sh
+```
+
+The demo gives an agent one mandate, uses it at two companies, and revokes it once. The mandate
+stops working at both, and stays revoked after all the containers are deleted and started again.
+The script checks every answer and stops with an error if one is wrong. It uses its own key and
+database, and deletes them at the end.
+
+## Try it by hand
+
+Create a signing key and a secret for a person named dana. Git ignores both.
+
+```bash
+go run ./scripts/genkey
+go run ./scripts/addperson dana
+```
+
+Start the broker and the two companies:
+
+```bash
+docker compose -f deploy/compose/compose.yaml up -d --build
+```
+
+Dana gives an agent a mandate for one hour:
+
+```bash
+jq -n '{agent: "agent-1", companies: ["company-a", "company-b"], actions: ["read_claim"],
+        expires_at: (now + 3600 | todate)}' |
+  curl -s localhost:8080/mandates -H "Authorization: Bearer $(cat secrets/dana.secret)" -d @- \
+  > secrets/mandate.json
+```
+
+The agent uses it:
+
+```bash
+curl -s -X POST localhost:8080/companies/company-a/actions/read_claim \
+  -H "Authorization: Bearer $(jq -r .mandate secrets/mandate.json)"
+```
+
+Dana revokes it. After this, the request above is denied at both companies.
+
+```bash
+curl -s -X POST "localhost:8080/mandates/$(jq -r .id secrets/mandate.json)/revoke" \
+  -H "Authorization: Bearer $(cat secrets/dana.secret)"
+```
+
+Stop everything. Do not add `-v`: it deletes the database, and then revoked mandates that have
+not expired work again.
+
+```bash
+docker compose -f deploy/compose/compose.yaml down
+```
+
+Run the tests:
+
+```bash
+go test ./...
+```
+
+## Key decisions
+
+| Decision | Why | Price |
+| --- | --- | --- |
+| Check a list of revokes on every request | A revoke works immediately, everywhere | The broker must never lose the list |
+| Deny when something cannot be checked or logged | An unknown answer is not a yes | A fault in the database stops every agent |
+| The customer comes from the signed mandate | An agent cannot ask about someone else | An agent acts for one person per mandate |
+| Companies do not check mandates | They stay simple, and there is one place to check | They must be reachable only from the broker |
+| A mandate lives for 30 days at most | Limits a mistake or a theft | Long tasks need a new mandate |
+| SQLite inside the broker | One file, no other service to protect | One broker only |
+
+More in [docs/decisions.md](docs/decisions.md).
+
+## What it does not solve
+
+- **A stolen mandate works.** Whoever holds it can use it, until it expires or is revoked.
+- **Allowed is not the same as intended.** The broker sees that `update_address` is allowed. It
+  does not know whether this is the address that the person meant. This is the open question of
+  the project.
+- **A person is only as safe as their secret.** Whoever has it can issue mandates in that
+  person's name. Real users would need passkeys, see [docs/scaling.md](docs/scaling.md).
+- **The broker is trusted completely.** Whoever controls it can sign any mandate and change the
+  audit log. If it stops, every agent stops.
+- **The log shows what the broker decided,** not whether the company carried it out, and not the
+  details, such as the new address.
+- **A misspelled id is not reported.** The answer to a revoke is "revoke recorded", even if there
+  is no mandate with this id.
+- **It is a local demo.** There is no HTTPS, no limit on the number of requests, and nothing
+  deletes old log lines.
+
+## Status
+
+- [x] The core: issue, verify and revoke
+- [x] Two companies, the database and Docker Compose
+- [ ] Agents in Python: a scripted one, then one that uses Gemini
+- [ ] Kubernetes on minikube. **It is not needed at this size.** It is here only to demonstrate
+      isolation between the agents, the broker and the companies.
+- [ ] Trying to break it, with the results in [docs/findings.md](docs/findings.md)
+
+## Where things are
+
+| Path | What is in it |
+| --- | --- |
+| `internal/mandate/` | The core: issue, sign, verify and decide |
+| `internal/store/`, `internal/audit/` | The database and the audit log |
+| `internal/person/` | Recognizes a person by their secret |
+| `cmd/broker/`, `cmd/company/` | The two programs |
+| `deploy/compose/` | Dockerfiles, Compose file and the invented customers |
+| `scripts/` | The demo, and the tools that create a key and a secret |
