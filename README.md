@@ -141,6 +141,77 @@ python3 -m unittest discover agents
 python3 -m unittest discover lab
 ```
 
+## Run it in Kubernetes
+
+**A project of this size does not need Kubernetes.** Docker Compose is enough. This part is here
+to demonstrate isolation: network rules that stop an agent from going around the broker.
+
+You also need `minikube` and `kubectl`, and the key and secret from "Try it by hand". Stop Docker
+Compose first, because port 8080 is used again. Calico is the network plugin that enforces the
+rules. Other plugins may accept them and block nothing.
+
+```bash
+minikube start --cni=calico --memory=3072
+docker compose -f deploy/compose/compose.yaml --profile agents build
+minikube image load agent-mandate-broker agent-mandate-company agent-mandate-agent
+```
+
+Create the namespace, put the signing key in a Secret that only the broker mounts, and start:
+
+```bash
+kubectl apply -f deploy/k8s/00-namespace.yaml
+kubectl -n agent-mandate create secret generic broker-keys \
+  --from-file=keys/signing.key --from-file=keys/people.json
+kubectl apply -f deploy/k8s/
+kubectl -n agent-mandate rollout status deployment/broker
+```
+
+Leave this open in a second terminal. It connects `localhost:8080` to the broker:
+
+```bash
+kubectl -n agent-mandate port-forward service/broker 8080:8080
+```
+
+Now give a mandate with the same command as in "Try it by hand". Then hand it to the agent and
+run it. The same commands work again for a new mandate.
+
+```bash
+kubectl -n agent-mandate delete secret mandate --ignore-not-found
+kubectl -n agent-mandate create secret generic mandate --from-file=secrets/mandate.json
+kubectl replace --force -f deploy/k8s/agents/scripted-agent.yaml
+kubectl -n agent-mandate wait --for=condition=Complete job/scripted-agent --timeout=60s
+kubectl -n agent-mandate logs job/scripted-agent
+```
+
+The Gemini agent is in `deploy/k8s/agents/gemini-agent.yaml`, with its commands at the top.
+
+### See that the network rules are the reason
+
+This pod has the labels of an agent but no mandate, and asks company-a directly. It gets no
+answer:
+
+```bash
+kubectl -n agent-mandate run bypass --rm -i --restart=Never --image=busybox:1.37 \
+  --labels=app=scripted-agent,role=agent -- \
+  wget -qO- -T 5 --post-data= http://company-a:8080/customers/dana/actions/read_claim
+```
+
+Delete the rules and run the same command again. Now the company answers, although nobody gave a
+mandate:
+
+```bash
+kubectl delete -f deploy/k8s/network-policy.yaml
+```
+
+Put the rules back:
+
+```bash
+kubectl apply -f deploy/k8s/network-policy.yaml
+```
+
+To stop, use `minikube stop`, which keeps everything. Deleting the namespace deletes the database,
+and then revoked mandates that have not expired work again.
+
 ## Key decisions
 
 | Decision | Why | Price |
@@ -168,6 +239,10 @@ More in [docs/decisions.md](docs/decisions.md).
   details, such as the new address.
 - **A misspelled id is not reported.** The answer to a revoke is "revoke recorded", even if there
   is no mandate with this id.
+- **The Gemini agent can reach any public site on port 443.** A NetworkPolicy knows addresses and
+  not domain names, so it cannot allow only Google. A tricked agent could send out what it knows.
+- **A Kubernetes Secret is not encrypted by base64.** Whoever may read Secrets in the cluster can
+  read the signing key.
 - **It is a local demo.** There is no HTTPS, no limit on the number of requests, and nothing
   deletes old log lines.
 
@@ -176,8 +251,7 @@ More in [docs/decisions.md](docs/decisions.md).
 - [x] The core: issue, verify and revoke
 - [x] Two companies, the database and Docker Compose
 - [x] Agents in Python: a scripted one, and one that uses Gemini
-- [ ] Kubernetes on minikube. **It is not needed at this size.** It is here only to demonstrate
-      isolation between the agents, the broker and the companies.
+- [x] Kubernetes on minikube, to demonstrate isolation
 - [ ] Trying to break it, with the results in [docs/findings.md](docs/findings.md)
 
 ## Where things are
@@ -189,6 +263,7 @@ More in [docs/decisions.md](docs/decisions.md).
 | `internal/person/` | Recognizes a person by their secret |
 | `cmd/broker/`, `cmd/company/` | The two programs |
 | `deploy/compose/` | Dockerfiles, Compose file and the invented customers |
+| `deploy/k8s/` | The same system in Kubernetes, with the network rules |
 | `agents/` | The two agents, and the code that adds the mandate to each request |
 | `lab/` | A local page to run the Gemini agent and label what it did |
 | `scripts/` | The demo, and the tools that create a key and a secret |
