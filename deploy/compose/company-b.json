@@ -1,0 +1,6 @@
+{
+  "name": "company-b",
+  "customers": {
+    "dana": { "claim": "approved" }
+  }
+}

@@ -1,0 +1,7 @@
+{
+  "name": "company-a",
+  "customers": {
+    "dana": { "claim": "in review" },
+    "yossi": { "claim": "rejected" }
+  }
+}
