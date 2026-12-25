@@ -55,4 +55,10 @@ to protect, and if it stops, every agent is blocked.
 A user interface was out of scope at first. We added a small local page because comparing many
 agent runs in a terminal is slow, and nobody but the person can say what they meant. It uses only
 the Python standard library and plain HTML, CSS and JavaScript. Tradeoff: the lab holds dana's
-secret, so it listens only on this computer and is not part of the system the agents use.
+secret, so it is not part of the system the agents use.
+
+## The lab asks for a random key
+
+Listening only on this computer did not keep the agents out, because Docker lets a container reach
+programs on the computer (see attempt 3 in `findings.md`). So each start makes a new key and prints
+it in the terminal, as Jupyter does. Tradeoff: the page has to be opened again after a restart.

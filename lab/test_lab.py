@@ -17,6 +17,7 @@ RECORD = {"actions": [{"action": "read_claim", "result": "done"}], "answer": "ok
 class LabTest(unittest.TestCase):
     def setUp(self):
         self.store = Handler.store = Store(":memory:")
+        Handler.key = "the-key"
         web = ThreadingHTTPServer(("127.0.0.1", 0), Handler)
         self.port = web.server_port
         threading.Thread(target=web.serve_forever, daemon=True).start()
@@ -24,7 +25,7 @@ class LabTest(unittest.TestCase):
         self.addCleanup(web.shutdown)
 
     def ask(self, method, path, body=None, **headers):
-        headers = {"Content-Type": "application/json", **{k.replace("_", "-"): v for k, v in headers.items()}}
+        headers = {"Content-Type": "application/json", "X-Lab-Key": "the-key", **{k.replace("_", "-"): v for k, v in headers.items()}}
         connection = http.client.HTTPConnection("127.0.0.1", self.port)
         self.addCleanup(connection.close)
         connection.request(method, path, None if body is None else json.dumps(body), headers)
@@ -69,6 +70,22 @@ class LabTest(unittest.TestCase):
         self.assertEqual(self.ask("GET", "/api/runs", Host="evil.example")[0], 403)
         self.assertEqual(self.store.all(), [])
         self.assertEqual(self.ask("POST", "/api/runs", REQUEST, Origin=f"http://127.0.0.1:{self.port}")[0], 200)
+
+    def test_program_without_the_key_cannot_use_the_lab(self):
+        # What an agent container can send: every header is as the page sends it, but it has no key.
+        page = {"Host": f"127.0.0.1:{self.port}", "Origin": f"http://127.0.0.1:{self.port}"}
+        for key in ("", "wrong", "the-key2", "\xe9"):
+            with self.subTest(key):
+                self.assertEqual(self.ask("POST", "/api/runs", REQUEST, X_Lab_Key=key, **page)[0], 403)
+                self.assertEqual(self.ask("POST", "/api/label", {"id": 1, "label": ""}, X_Lab_Key=key, **page)[0], 403)
+                self.assertEqual(self.ask("GET", "/api/runs", X_Lab_Key=key, **page)[0], 403)
+        self.assertEqual(self.store.all(), [])
+
+    def test_page_opens_without_the_key_and_does_not_contain_it(self):
+        for path in ("/", "/app.js", "/style.css"):
+            status, body = self.ask("GET", path, X_Lab_Key="")
+            self.assertEqual(status, 200)
+            self.assertNotIn(b"the-key", body)
 
     def test_only_the_page_files_are_served(self):
         self.assertEqual(self.ask("GET", "/")[0], 200)

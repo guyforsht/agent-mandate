@@ -120,9 +120,10 @@ person meant.
 python3 lab/server.py
 ```
 
-Then open <http://127.0.0.1:8090>. The lab is a tool for experiments, not part of the system. It
-acts as dana, so it reads her secret and listens only on this computer. The page itself never gets
-the secret, a mandate or the API key. The runs are saved in `data/lab.db`.
+Then open the address that it prints. It ends with a random key, which is new on every start, so
+do not share it. The lab is a tool for experiments, not part of the system. It acts as dana, so it
+reads her secret, and it refuses every request without the key. The page itself never gets the
+secret, a mandate or the API key. The runs are saved in `data/lab.db`.
 
 ### Stop and test
 

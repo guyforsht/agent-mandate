@@ -1,14 +1,19 @@
 """The lab: a local page to run the Gemini agent, see what it did, and label the result.
 
-    python3 lab/server.py        then open http://127.0.0.1:8090
+    python3 lab/server.py        then open the address that it prints
 
-It is a tool for experiments and not part of the system. It acts as dana, so it reads her secret
-and must run only on this computer. The page in the browser never receives the secret, a mandate
-or the API key: it can only ask this program to start a run.
+It is a tool for experiments and not part of the system. It acts as dana, so it reads her secret.
+The page in the browser never receives the secret, a mandate or the API key: it can only ask this
+program to start a run.
+
+Listening only on this computer is not enough, because Docker lets a container reach programs
+here, and that includes the agents. So each start makes a new random key, prints it as a part of
+the address, and refuses every request without it.
 """
 
 import json
 import os
+import secrets
 import sqlite3
 import subprocess
 import sys
@@ -167,6 +172,7 @@ def work(store: Store, runner=run_agent) -> bool:
 
 class Handler(BaseHTTPRequestHandler):
     store: Store
+    key: str  # whoever has it can use the lab, so it is only printed in the terminal
     files = {"/": ("index.html", "text/html"), "/app.js": ("app.js", "text/javascript"),
              "/style.css": ("style.css", "text/css")}
 
@@ -174,7 +180,8 @@ class Handler(BaseHTTPRequestHandler):
         if not self._from_this_page():
             return
         if self.path == "/api/runs":
-            self._json(200, self.store.all())
+            if self._has_key():
+                self._json(200, self.store.all())
         elif self.path in self.files:
             name, kind = self.files[self.path]
             self._send(200, (Path(__file__).parent / name).read_bytes(), kind + "; charset=utf-8")
@@ -182,7 +189,7 @@ class Handler(BaseHTTPRequestHandler):
             self._json(404, {"error": "not found"})
 
     def do_POST(self):
-        if not self._from_this_page():
+        if not self._from_this_page() or not self._has_key():
             return
         try:
             body = json.loads(self.rfile.read(min(int(self.headers.get("Content-Length", 0)), 65536)))
@@ -204,6 +211,15 @@ class Handler(BaseHTTPRequestHandler):
             self._json(400, {"error": str(error)})
             return
         self._json(200, {})
+
+    def _has_key(self) -> bool:
+        """Any program can write any header, so the key is what stops other programs."""
+        given = self.headers.get("X-Lab-Key", "")
+        # compare_digest takes the same time for every wrong key, so the time gives no hint.
+        ok = secrets.compare_digest(given.encode(), self.key.encode())
+        if not ok:
+            self._json(403, {"error": "open the address that the lab printed in the terminal"})
+        return ok
 
     def _from_this_page(self) -> bool:
         """Other websites that are open in the browser must not be able to use the lab."""
@@ -247,6 +263,7 @@ def main() -> None:
     data = ROOT / "data"
     data.mkdir(mode=0o700, exist_ok=True)
     Handler.store = Store(str(data / "lab.db"))
+    Handler.key = secrets.token_urlsafe(32)
 
     def worker():
         while True:
@@ -254,7 +271,8 @@ def main() -> None:
                 time.sleep(0.5)
 
     threading.Thread(target=worker, daemon=True).start()
-    print(f"the lab is ready: http://127.0.0.1:{PORT}   (stop with Ctrl+C)", flush=True)
+    # A browser does not send the part after # to any server. Only our page reads it.
+    print(f"the lab is ready, stop it with Ctrl+C. Open:\nhttp://127.0.0.1:{PORT}/#key={Handler.key}", flush=True)
     try:
         server.serve_forever()
     except KeyboardInterrupt:

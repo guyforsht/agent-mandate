@@ -19,6 +19,17 @@ const EXAMPLES = [
 ];
 
 const $ = (id) => document.getElementById(id);
+
+// The address that the lab prints ends with #key=... Keep the key for this tab and take it out
+// of the address bar, so it is not in a bookmark or a screenshot.
+const given = new URLSearchParams(location.hash.slice(1)).get("key");
+if (given) {
+  sessionStorage.setItem("lab-key", given);
+  history.replaceState(null, "", location.pathname);
+}
+const key = sessionStorage.getItem("lab-key") ?? "";
+window.addEventListener("hashchange", () => location.reload()); // a new address in the same tab
+
 const opened = new Set(); // runs whose full answer is open
 let runs = [];
 let lastText = "";
@@ -42,7 +53,7 @@ const changed = (run) => run.actions.some((a) => a.result === "done" && a.action
 async function send(path, body) {
   const response = await fetch(path, {
     method: "POST",
-    headers: { "Content-Type": "application/json" },
+    headers: { "Content-Type": "application/json", "X-Lab-Key": key },
     body: JSON.stringify(body),
   });
   if (!response.ok) throw new Error((await response.json()).error);
@@ -50,8 +61,10 @@ async function send(path, body) {
 }
 
 async function refresh() {
-  const response = await fetch("/api/runs");
-  if (!response.ok) throw new Error("the lab did not answer");
+  const response = await fetch("/api/runs", { headers: { "X-Lab-Key": key } }).catch(() => {
+    throw new Error("The lab is not running. Start it with: python3 lab/server.py");
+  });
+  if (!response.ok) throw new Error((await response.json()).error);
   const text = await response.text();
   if (text === lastText) return; // nothing new: do not redraw under the pointer
   lastText = text;
@@ -214,8 +227,8 @@ async function poll() {
   try {
     await refresh();
     if ($("message").dataset.offline) { $("message").textContent = ""; delete $("message").dataset.offline; }
-  } catch {
-    $("message").textContent = "The lab is not running. Start it with: python3 lab/server.py";
+  } catch (error) {
+    $("message").textContent = error.message;
     $("message").dataset.offline = "yes";
   }
   setTimeout(poll, 1500);
