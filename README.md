@@ -89,6 +89,29 @@ curl -s -X POST "localhost:8080/mandates/$(jq -r .id secrets/mandate.json)/revok
   -H "Authorization: Bearer $(cat secrets/dana.secret)"
 ```
 
+### Let an agent use the mandate
+
+Give a new mandate first, because the last step revoked it. This agent has no AI. It asks for two
+allowed actions and one that is denied:
+
+```bash
+docker compose -f deploy/compose/compose.yaml run --rm --build scripted-agent
+```
+
+In this one, Gemini decides what to ask for. It needs an API key: put the line
+`GEMINI_API_KEY=...` in the file `deploy/compose/.env`, which Git ignores. The task is sent to
+Google, so use only invented details.
+
+```bash
+docker compose -f deploy/compose/compose.yaml run --rm --build gemini-agent \
+  "I moved to 5 New Street, please sort out my insurance"
+```
+
+The model never sees the mandate. The code that runs its tools adds it. The container has no
+signing key and no personal secret, cannot change its own files, and cannot reach the companies.
+
+### Stop and test
+
 Stop everything. Do not add `-v`: it deletes the database, and then revoked mandates that have
 not expired work again.
 
@@ -100,6 +123,7 @@ Run the tests:
 
 ```bash
 go test ./...
+python3 -m unittest discover agents
 ```
 
 ## Key decisions
@@ -136,7 +160,7 @@ More in [docs/decisions.md](docs/decisions.md).
 
 - [x] The core: issue, verify and revoke
 - [x] Two companies, the database and Docker Compose
-- [ ] Agents in Python: a scripted one, then one that uses Gemini
+- [x] Agents in Python: a scripted one, and one that uses Gemini
 - [ ] Kubernetes on minikube. **It is not needed at this size.** It is here only to demonstrate
       isolation between the agents, the broker and the companies.
 - [ ] Trying to break it, with the results in [docs/findings.md](docs/findings.md)
@@ -150,4 +174,5 @@ More in [docs/decisions.md](docs/decisions.md).
 | `internal/person/` | Recognizes a person by their secret |
 | `cmd/broker/`, `cmd/company/` | The two programs |
 | `deploy/compose/` | Dockerfiles, Compose file and the invented customers |
+| `agents/` | The two agents, and the code that adds the mandate to each request |
 | `scripts/` | The demo, and the tools that create a key and a secret |

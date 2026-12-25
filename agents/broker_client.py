@@ -5,6 +5,8 @@ model) chooses only the company, the action and the details, and never sees the 
 """
 
 import json
+import os
+import sys
 import urllib.error
 import urllib.parse
 import urllib.request
@@ -26,6 +28,13 @@ class Answer:
     def denied(self) -> bool:
         """The broker refused, and the company never saw the request."""
         return self.status == 403
+
+    def __str__(self) -> str:
+        if self.done:
+            return f"DONE    {self.body}"
+        if self.denied:
+            return f"DENIED  {self.body.get('error')}"
+        return f"FAILED  {self.body.get('error')} (status {self.status})"
 
 
 def load_mandate(path: str) -> str:
@@ -56,6 +65,16 @@ class BrokerClient:
                 return Answer(error.code, _read(error))
         except OSError:
             return Answer(0, {"error": "cannot reach the broker"})
+
+
+def connect() -> BrokerClient:
+    """Make a client from the environment, or stop the program if there is no mandate."""
+    path = os.environ.get("MANDATE_FILE", "secrets/mandate.json")
+    try:
+        mandate = load_mandate(path)
+    except (OSError, ValueError, KeyError, TypeError):
+        sys.exit(f"no mandate in {path}")
+    return BrokerClient(os.environ.get("BROKER_URL", "http://localhost:8080"), mandate)
 
 
 def _quote(name: str) -> str:

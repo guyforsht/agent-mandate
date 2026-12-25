@@ -1,5 +1,29 @@
 name: agent-mandate
 
+# What every agent container has. It runs once, only when asked. It receives one file, the
+# mandate. The signing key and the person's secret are not here.
+x-agent: &agent
+  image: agent-mandate-agent
+  profiles: [agents]
+  build:
+    context: ../..
+    dockerfile: deploy/compose/agent.Dockerfile
+  environment: &agent-environment
+    BROKER_URL: http://broker:8080
+    MANDATE_FILE: /mandate.json
+  volumes:
+    - type: bind
+      source: ${MANDATE_FILE:-../../secrets/mandate.json}
+      target: /mandate.json
+      read_only: true
+      bind:
+        create_host_path: false # no mandate yet: stop with an error
+  networks: [agents]
+  # The user in the Dockerfile is not root. On top of that:
+  read_only: true # cannot change or add files
+  cap_drop: [ALL] # none of the special powers that root can have
+  security_opt: ["no-new-privileges:true"] # cannot gain more rights by running a program
+
 services:
   # The only service that this computer can reach, and the only one that can reach the companies.
   broker:
@@ -35,29 +59,21 @@ services:
       - ./company-b.json:/company.json:ro
     networks: [companies]
 
-  # An agent with no AI. It runs once, only when asked:
+  # An agent with no AI:
   #   docker compose -f deploy/compose/compose.yaml run --rm --build scripted-agent
-  # It receives one file, the mandate. The signing key and the person's secret are not here.
   scripted-agent:
-    profiles: [agents]
-    build:
-      context: ../..
-      dockerfile: deploy/compose/agent.Dockerfile
+    <<: *agent
+    command: ["python", "scripted_agent.py"]
+
+  # An agent where Gemini decides. It needs GEMINI_API_KEY in deploy/compose/.env, which Git ignores:
+  #   docker compose -f deploy/compose/compose.yaml run --rm --build gemini-agent "the task"
+  gemini-agent:
+    <<: *agent
+    entrypoint: ["python", "gemini_agent.py"]
     environment:
-      BROKER_URL: http://broker:8080
-      MANDATE_FILE: /mandate.json
-    volumes:
-      - type: bind
-        source: ${MANDATE_FILE:-../../secrets/mandate.json}
-        target: /mandate.json
-        read_only: true
-        bind:
-          create_host_path: false # no mandate yet: stop with an error
-    networks: [agents]
-    # The user in the Dockerfile is not root. On top of that:
-    read_only: true # cannot change or add files
-    cap_drop: [ALL] # none of the special powers that root can have
-    security_opt: ["no-new-privileges:true"] # cannot gain more rights by running a program
+      <<: *agent-environment
+      GEMINI_API_KEY: ${GEMINI_API_KEY:-}
+      GEMINI_MODEL: ${GEMINI_MODEL:-}
 
 volumes:
   # The database. It stays when the containers are removed, but "down -v" deletes it,
