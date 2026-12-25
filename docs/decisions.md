@@ -1,0 +1,38 @@
+# Decisions
+
+## The person is the JWT subject (`sub`), not the agent
+
+The agent acts on behalf of the person, and the customer must come from the verified mandate.
+Tradeoff: the agent needs a claim of our own (`agent`), which other systems will not know.
+
+## Revocation uses a list of revoked ids
+
+The broker remembers only what was revoked, so a revoke works immediately at every company.
+Tradeoff: one more check on every request, and state that the broker must not lose.
+We did not choose short-lived mandates (a revoke would be delayed) or a list of all mandates
+(more to store, and the signature would add little).
+
+## Each person has their own secret (for local use only)
+
+The broker takes the person's name from the secret, never from the request, so nobody can ask
+for a mandate in another person's name. It stores only a hash of the secret.
+Tradeoff: a secret can be copied, and an agent that gets it can act as the person. Passkeys
+solve this and are required before any public release (see `scaling.md`). We start with secrets
+because passkeys need a user interface, and the demo has to run from a script.
+
+## One signing key, held by the broker
+
+People and agents never receive it. Tradeoff: whoever steals it can forge a mandate for anyone.
+
+## A mandate lives for 30 days at most
+
+A person can always choose less. The limit bounds a mistake or a stolen mandate, and tells us
+when a revoked id can be forgotten. Tradeoff: long tasks need a new mandate every month.
+
+## Only the person who gave a mandate can revoke it
+
+The list stores the person together with the id, so a revoke by someone else matches nothing.
+The broker does not need to remember every mandate it issued, and a person can still revoke
+after a restart. Tradeoff: the broker cannot say "no such mandate" when the id is misspelled, so it answers
+"revoke recorded" and not "revoked". Look at this again in stage 2: with SQLite the broker
+could remember who owns each mandate and report an unknown id.

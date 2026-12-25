@@ -1,0 +1,139 @@
+package main
+
+import (
+	"bytes"
+	"crypto/ed25519"
+	"encoding/json"
+	"fmt"
+	"io"
+	"net/http/httptest"
+	"path/filepath"
+	"strings"
+	"testing"
+	"time"
+
+	"agent-mandate/internal/audit"
+	"agent-mandate/internal/mandate"
+	"agent-mandate/internal/person"
+)
+
+const (
+	danaSecret  = "test-secret-of-dana"
+	yossiSecret = "test-secret-of-yossi"
+)
+
+// newTestBroker returns a broker that knows dana and yossi.
+func newTestBroker(t *testing.T) *broker {
+	t.Helper()
+	publicKey, privateKey, err := ed25519.GenerateKey(nil)
+	if err != nil {
+		t.Fatalf("generate key: %v", err)
+	}
+	path := filepath.Join(t.TempDir(), "people.json")
+	for name, secret := range map[string]string{"dana": danaSecret, "yossi": yossiSecret} {
+		if err := person.Add(path, name, secret); err != nil {
+			t.Fatalf("Add(%q): %v", name, err)
+		}
+	}
+	people, err := person.Load(path)
+	if err != nil {
+		t.Fatalf("Load: %v", err)
+	}
+	return &broker{
+		publicKey:   publicKey,
+		privateKey:  privateKey,
+		people:      people,
+		revocations: mandate.NewRevocationList(),
+		audit:       audit.New(io.Discard),
+	}
+}
+
+func post(b *broker, path, authorization, body string) *httptest.ResponseRecorder {
+	req := httptest.NewRequest("POST", path, strings.NewReader(body))
+	if authorization != "" {
+		req.Header.Set("Authorization", authorization)
+	}
+	rec := httptest.NewRecorder()
+	b.routes().ServeHTTP(rec, req)
+	return rec
+}
+
+// issueBody builds a request. extra is added inside the JSON object, for bad cases.
+func issueBody(action string, lifetime time.Duration, extra string) string {
+	return fmt.Sprintf(`{"agent":"agent-1","companies":["company-a"],"actions":[%q],"expires_at":%q%s}`,
+		action, time.Now().Add(lifetime).Format(time.RFC3339), extra)
+}
+
+func TestIssueThenVerify(t *testing.T) {
+	b := newTestBroker(t)
+
+	rec := post(b, "/mandates", "Bearer "+danaSecret, issueBody("read_claim", time.Hour, ""))
+	if rec.Code != 201 {
+		t.Fatalf("status = %d, body = %s", rec.Code, rec.Body)
+	}
+	var issued issueResponse
+	if err := json.Unmarshal(rec.Body.Bytes(), &issued); err != nil {
+		t.Fatalf("response is not JSON: %v", err)
+	}
+
+	m, err := mandate.Verify(issued.Mandate, b.publicKey)
+	if err != nil {
+		t.Fatalf("Verify: %v", err)
+	}
+	if m.Person != "dana" {
+		t.Errorf("person = %q, want dana", m.Person)
+	}
+	if issued.ID == "" || m.ID != issued.ID {
+		t.Errorf("id in token = %q, returned id = %q", m.ID, issued.ID)
+	}
+
+	for action, want := range map[string]string{
+		"read_claim":    `{"allowed":true,"reason":"allowed"}`,
+		"cancel_policy": `{"allowed":false,"reason":"action not allowed"}`,
+	} {
+		body := fmt.Sprintf(`{"mandate":%q,"company":"company-a","action":%q}`, issued.Mandate, action)
+		if got := strings.TrimSpace(post(b, "/verify", "", body).Body.String()); got != want {
+			t.Errorf("%s: response = %s, want %s", action, got, want)
+		}
+	}
+}
+
+func TestIssueRejects(t *testing.T) {
+	const day = 24 * time.Hour
+	valid := issueBody("read_claim", time.Hour, "")
+	dana := "Bearer " + danaSecret
+
+	tests := []struct {
+		name, authorization, body string
+		wantStatus                int
+	}{
+		{"no secret", "", valid, 401},
+		{"wrong secret", "Bearer wrong", valid, 401},
+		{"empty secret", "Bearer ", valid, 401},
+		{"secret without Bearer", danaSecret, valid, 401},
+		{"tries to choose the person", dana, issueBody("read_claim", time.Hour, `,"person":"yossi"`), 400},
+		{"unknown action", dana, issueBody("delete_all", time.Hour, ""), 400},
+		{"too long", dana, issueBody("read_claim", 31*day, ""), 400},
+		{"already expired", dana, issueBody("read_claim", -time.Hour, ""), 400},
+		{"empty object", dana, `{}`, 400},
+		{"not JSON", dana, `hello`, 400},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			b := newTestBroker(t)
+			var logged bytes.Buffer
+			b.audit = audit.New(&logged)
+
+			rec := post(b, "/mandates", tt.authorization, tt.body)
+			if !strings.Contains(logged.String(), `"msg":"refused","operation":"issue"`) {
+				t.Errorf("the refusal is not in the log: %q", &logged)
+			}
+			if rec.Code != tt.wantStatus {
+				t.Errorf("status = %d, want %d; body = %s", rec.Code, tt.wantStatus, rec.Body)
+			}
+			if strings.Contains(rec.Body.String(), `"mandate":`) {
+				t.Error("a rejected request still returned a mandate")
+			}
+		})
+	}
+}

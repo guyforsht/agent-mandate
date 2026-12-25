@@ -1,0 +1,80 @@
+package main
+
+import (
+	"encoding/json"
+	"errors"
+	"log"
+	"net/http"
+	"strings"
+	"time"
+
+	"agent-mandate/internal/mandate"
+)
+
+// issueRequest has no person field: the person comes only from the secret.
+type issueRequest struct {
+	Agent     string    `json:"agent"`
+	Companies []string  `json:"companies"`
+	Actions   []string  `json:"actions"`
+	ExpiresAt time.Time `json:"expires_at"`
+}
+
+type issueResponse struct {
+	ID      string `json:"id"`
+	Mandate string `json:"mandate"`
+}
+
+type errorResponse struct {
+	Error string `json:"error"`
+}
+
+// handleIssue answers POST /mandates: a person gives a mandate to an agent.
+func (b *broker) handleIssue(w http.ResponseWriter, r *http.Request) {
+	name, ok := b.identify(r)
+	if !ok {
+		b.refuse(w, http.StatusUnauthorized, "issue", "", "a valid personal secret is required")
+		return
+	}
+
+	var req issueRequest
+	decoder := json.NewDecoder(http.MaxBytesReader(w, r.Body, maxBodySize))
+	decoder.DisallowUnknownFields() // a misspelled field must not be ignored in silence
+	if err := decoder.Decode(&req); err != nil {
+		b.refuse(w, http.StatusBadRequest, "issue", name, "request is not valid JSON or has an unknown field")
+		return
+	}
+
+	id, token, err := mandate.Issue(mandate.Mandate{
+		Person:    name,
+		Agent:     req.Agent,
+		Companies: req.Companies,
+		Actions:   req.Actions,
+		ExpiresAt: req.ExpiresAt,
+	}, b.privateKey)
+	if errors.Is(err, mandate.ErrInvalid) {
+		b.refuse(w, http.StatusBadRequest, "issue", name, err.Error())
+		return
+	}
+	if err != nil {
+		log.Printf("issue mandate: %v", err)
+		writeJSON(w, http.StatusInternalServerError, errorResponse{"could not issue the mandate"})
+		return
+	}
+	b.audit.Issued(id, name, req.Agent)
+	writeJSON(w, http.StatusCreated, issueResponse{ID: id, Mandate: token})
+}
+
+// refuse logs and answers a request to issue or revoke that is not accepted.
+func (b *broker) refuse(w http.ResponseWriter, status int, operation, person, reason string) {
+	b.audit.Refused(operation, person, reason)
+	writeJSON(w, status, errorResponse{reason})
+}
+
+// identify finds who sent the request, from the header "Authorization: Bearer <secret>".
+func (b *broker) identify(r *http.Request) (string, bool) {
+	secret, ok := strings.CutPrefix(r.Header.Get("Authorization"), "Bearer ")
+	if !ok {
+		return "", false
+	}
+	return b.people.Identify(secret)
+}
