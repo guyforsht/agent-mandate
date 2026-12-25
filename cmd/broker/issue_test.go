@@ -15,12 +15,24 @@ import (
 	"agent-mandate/internal/audit"
 	"agent-mandate/internal/mandate"
 	"agent-mandate/internal/person"
+	"agent-mandate/internal/store"
 )
 
 const (
 	danaSecret  = "test-secret-of-dana"
 	yossiSecret = "test-secret-of-yossi"
 )
+
+// newTestStore returns an empty database in a temporary folder.
+func newTestStore(t *testing.T) *store.Store {
+	t.Helper()
+	s, err := openStore(filepath.Join(t.TempDir(), "data", "broker.db"))
+	if err != nil {
+		t.Fatalf("openStore: %v", err)
+	}
+	t.Cleanup(func() { s.Close() })
+	return s
+}
 
 // newTestBroker returns a broker that knows dana and yossi.
 func newTestBroker(t *testing.T) *broker {
@@ -43,7 +55,7 @@ func newTestBroker(t *testing.T) *broker {
 		publicKey:   publicKey,
 		privateKey:  privateKey,
 		people:      people,
-		revocations: mandate.NewRevocationList(),
+		revocations: newTestStore(t),
 		audit:       audit.New(io.Discard),
 	}
 }

@@ -19,7 +19,7 @@ func TestVerifyEndpoint(t *testing.T) {
 	if err != nil {
 		t.Fatalf("generate key: %v", err)
 	}
-	list := mandate.NewRevocationList()
+	list := newTestStore(t)
 	if err := list.Revoke("dana", "m-revoked"); err != nil {
 		t.Fatalf("Revoke: %v", err)
 	}

@@ -44,8 +44,8 @@ The project must not be opened to real people while a person proves who they are
 
 ## Cleaning the revocation list
 
-- The list only grows. In stage 1 it is in memory and empties on every restart, so this does
-  not matter yet. Look at it again in stage 2, when the list moves to SQLite.
+- The list only grows, because nothing removes old rows yet. At the size of the demo this does
+  not matter. Each row has the time of the revoke, so a cleanup can be added later.
 - An id may be removed only after its mandate has expired. Removing it earlier would make the
   revoked mandate work again.
 - A revoke request contains only the id, so the list does not know when the mandate expires.

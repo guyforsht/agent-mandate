@@ -5,19 +5,23 @@ package main
 
 import (
 	"crypto/ed25519"
+	"errors"
 	"fmt"
+	"io/fs"
 	"log"
 	"net/http"
 	"os"
+	"path/filepath"
 
 	"agent-mandate/internal/audit"
-	"agent-mandate/internal/mandate"
 	"agent-mandate/internal/person"
+	"agent-mandate/internal/store"
 )
 
 const (
 	keyPath    = "keys/signing.key" // created by scripts/genkey
 	peoplePath = "keys/people.json" // created by scripts/addperson
+	dbPath     = "data/broker.db"   // created when the broker starts for the first time
 )
 
 // handleHello answers GET /hello with a short text.
@@ -36,12 +40,28 @@ func (b *broker) routes() http.Handler {
 	return mux
 }
 
+// openStore opens the database. A new one knows no revokes, so say it: if this is not the
+// first start, the old file is missing and revoked mandates would work again.
+func openStore(path string) (*store.Store, error) {
+	if _, err := os.Stat(path); errors.Is(err, fs.ErrNotExist) {
+		log.Printf("no database at %s: creating a new one, with no revokes", path)
+	}
+	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
+		return nil, fmt.Errorf("create database folder: %w", err)
+	}
+	return store.Open(path)
+}
+
 func main() {
 	privateKey, err := loadKey(keyPath)
 	if err != nil {
 		log.Fatal(err)
 	}
 	people, err := person.Load(peoplePath)
+	if err != nil {
+		log.Fatal(err)
+	}
+	revocations, err := openStore(dbPath)
 	if err != nil {
 		log.Fatal(err)
 	}
@@ -53,7 +73,7 @@ func main() {
 		publicKey:   privateKey.Public().(ed25519.PublicKey),
 		privateKey:  privateKey,
 		people:      people,
-		revocations: mandate.NewRevocationList(),
+		revocations: revocations,
 		audit:       audit.New(os.Stdout),
 		companies:   companies,
 	}

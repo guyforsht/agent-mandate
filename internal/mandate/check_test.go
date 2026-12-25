@@ -15,6 +15,13 @@ func (brokenChecker) IsRevoked(string, string) (bool, error) {
 	return false, errors.New("store is down")
 }
 
+// fakeChecker holds pairs of person and mandate id that were revoked.
+type fakeChecker map[[2]string]bool
+
+func (f fakeChecker) IsRevoked(person, id string) (bool, error) {
+	return f[[2]string{person, id}], nil
+}
+
 func TestCheck(t *testing.T) {
 	publicKey, privateKey := newKeys(t)
 	_, strangerKey := newKeys(t)
@@ -37,13 +44,9 @@ func TestCheck(t *testing.T) {
 	expiredToken := signWith(t, jwt.SigningMethodEdDSA, expired.toClaims(), privateKey)
 	strangerToken := signWith(t, jwt.SigningMethodEdDSA, active.toClaims(), strangerKey)
 
-	list := NewRevocationList()
-	if err := list.Revoke("dana", revoked.ID); err != nil {
-		t.Fatalf("Revoke: %v", err)
-	}
-	// Someone else tries to revoke dana's active mandate. It must keep working.
-	if err := list.Revoke("yossi", active.ID); err != nil {
-		t.Fatalf("Revoke: %v", err)
+	list := fakeChecker{
+		{"dana", revoked.ID}: true,
+		{"yossi", active.ID}: true, // not yossi's mandate, so it must keep working
 	}
 
 	tests := []struct {

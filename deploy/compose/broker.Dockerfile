@@ -4,11 +4,13 @@ WORKDIR /src
 COPY go.mod go.sum ./
 RUN go mod download
 COPY . .
-RUN CGO_ENABLED=0 go build -trimpath -o /broker ./cmd/broker
+RUN CGO_ENABLED=0 go build -trimpath -o /broker ./cmd/broker && mkdir /data
 
 # Stage 2: the image that runs. The keys are not in it: Compose mounts them when it starts.
 FROM scratch
 COPY --from=build /broker /broker
+# The user below must be able to write here. Compose mounts a volume on it.
+COPY --from=build --chown=65534:65534 /data /data
 USER 65534:65534
 ENV LISTEN=:8080
 ENTRYPOINT ["/broker"]

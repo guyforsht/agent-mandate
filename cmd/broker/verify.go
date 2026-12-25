@@ -9,6 +9,7 @@ import (
 	"agent-mandate/internal/audit"
 	"agent-mandate/internal/mandate"
 	"agent-mandate/internal/person"
+	"agent-mandate/internal/store"
 )
 
 // maxBodySize is far more than a real request needs.
@@ -19,7 +20,7 @@ type broker struct {
 	publicKey   ed25519.PublicKey  // checks mandates
 	privateKey  ed25519.PrivateKey // signs mandates, and never leaves the broker
 	people      *person.List
-	revocations *mandate.RevocationList
+	revocations *store.Store
 	audit       *audit.Log
 	companies   map[string]string // name to address
 }

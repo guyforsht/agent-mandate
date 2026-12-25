@@ -70,6 +70,26 @@ func TestWholeProcess(t *testing.T) {
 	}
 }
 
+// If the database cannot be used, nothing is allowed and a revoke is not confirmed.
+func TestDatabaseIsDown(t *testing.T) {
+	b := newTestBroker(t)
+	company := &fakeCompany{}
+	b.companies = map[string]string{"company-a": startCompany(t, company)}
+	id, token := issueFor(t, b, []string{"company-a"}, []string{"read_claim"})
+	b.revocations.Close()
+
+	rec := post(b, "/companies/company-a/actions/read_claim", "Bearer "+token, "")
+	if want := `{"error":"cannot check revocation"}`; rec.Code != 403 || strings.TrimSpace(rec.Body.String()) != want {
+		t.Errorf("got %d %s, want 403 %s", rec.Code, rec.Body, want)
+	}
+	if len(company.paths) != 0 {
+		t.Error("the request reached the company")
+	}
+	if rec := post(b, "/mandates/"+id+"/revoke", "Bearer "+danaSecret, ""); rec.Code != 500 {
+		t.Errorf("revoke: status = %d, want 500", rec.Code)
+	}
+}
+
 func TestRevokeAnswer(t *testing.T) {
 	rec := post(newTestBroker(t), "/mandates/no-such-id/revoke", "Bearer "+danaSecret, "")
 	want := `{"id":"no-such-id","status":"revoke recorded"}`

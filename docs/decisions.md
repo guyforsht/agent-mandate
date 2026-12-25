@@ -36,3 +36,10 @@ The broker does not need to remember every mandate it issued, and a person can s
 after a restart. Tradeoff: the broker cannot say "no such mandate" when the id is misspelled, so it answers
 "revoke recorded" and not "revoked". Look at this again in stage 2: with SQLite the broker
 could remember who owns each mandate and report an unknown id.
+
+## SQLite inside the broker, with a library written only in Go
+
+Revokes must survive a restart. We use `modernc.org/sqlite`: it needs no C compiler, so the
+broker still runs in an empty image. Tradeoff: more indirect dependencies, and usually slower
+than the C version. We did not put storage in a separate Python service: it is one more thing
+to protect, and if it stops, every agent is blocked.
