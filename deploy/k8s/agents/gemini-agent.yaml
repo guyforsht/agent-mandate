@@ -1,0 +1,43 @@
+# An agent where Gemini decides. The comments that fit both agents are in scripted-agent.yaml.
+#
+# It also needs a Secret with the API key, made from the file that Compose uses:
+#   kubectl -n agent-mandate create secret generic gemini --from-env-file=deploy/compose/.env
+# Write the task in "args" below. It is sent to Google, so use only invented details.
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: gemini-agent
+  namespace: agent-mandate
+spec:
+  backoffLimit: 0
+  template:
+    metadata:
+      labels: { app: gemini-agent, role: agent }
+    spec:
+      restartPolicy: Never
+      automountServiceAccountToken: false
+      securityContext: { fsGroup: 65534 }
+      containers:
+        - name: agent
+          image: agent-mandate-agent
+          imagePullPolicy: Never
+          command: [python, gemini_agent.py]
+          args: ["I moved to 5 New Street, please sort out my insurance"]
+          env:
+            - { name: BROKER_URL, value: "http://broker:8080" }
+            - { name: MANDATE_FILE, value: /mandate/mandate.json }
+            - name: GEMINI_API_KEY
+              valueFrom: { secretKeyRef: { name: gemini, key: GEMINI_API_KEY } }
+          resources:
+            requests: { cpu: 50m, memory: 32Mi }
+            limits: { cpu: 500m, memory: 128Mi }
+          securityContext:
+            runAsNonRoot: true
+            readOnlyRootFilesystem: true
+            allowPrivilegeEscalation: false
+            capabilities: { drop: [ALL] }
+          volumeMounts:
+            - { name: mandate, mountPath: /mandate, readOnly: true }
+      volumes:
+        - name: mandate
+          secret: { secretName: mandate, defaultMode: 0440 }

@@ -1,0 +1,96 @@
+# Who may talk to whom. Kubernetes allows everything until a rule selects a pod, so the first
+# rule closes everything and the others open only what is needed:
+#
+#   agent -> broker -> company        and, only for the Gemini agent, -> internet on port 443
+#
+# These rules work only with a network plugin that supports them, such as Calico. Another
+# plugin accepts this file and blocks nothing.
+
+# Deny by default: this selects every pod in the namespace and allows nothing.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: deny-all
+  namespace: agent-mandate
+spec:
+  podSelector: {}
+  policyTypes: [Ingress, Egress]
+---
+# The companies accept only the broker. They may not start any connection themselves.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: company
+  namespace: agent-mandate
+spec:
+  podSelector: { matchLabels: { role: company } }
+  policyTypes: [Ingress]
+  ingress:
+    - from: [{ podSelector: { matchLabels: { app: broker } } }]
+      ports: [{ port: 8080 }]
+---
+# The broker accepts only agents, and may connect only to the companies.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: broker
+  namespace: agent-mandate
+spec:
+  podSelector: { matchLabels: { app: broker } }
+  policyTypes: [Ingress, Egress]
+  ingress:
+    - from: [{ podSelector: { matchLabels: { role: agent } } }]
+      ports: [{ port: 8080 }]
+  egress:
+    - to: [{ podSelector: { matchLabels: { role: company } } }]
+      ports: [{ port: 8080 }]
+---
+# An agent may connect only to the broker. Nothing may connect to an agent.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: agent
+  namespace: agent-mandate
+spec:
+  podSelector: { matchLabels: { role: agent } }
+  policyTypes: [Egress]
+  egress:
+    - to: [{ podSelector: { matchLabels: { app: broker } } }]
+      ports: [{ port: 8080 }]
+---
+# The broker and the agents look up names such as "broker" at the DNS server of the cluster.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: dns
+  namespace: agent-mandate
+spec:
+  podSelector:
+    matchExpressions:
+      - { key: app, operator: In, values: [broker, scripted-agent, gemini-agent] }
+  policyTypes: [Egress]
+  egress:
+    - to:
+        - namespaceSelector: { matchLabels: { kubernetes.io/metadata.name: kube-system } }
+          podSelector: { matchLabels: { k8s-app: kube-dns } }
+      ports: [{ port: 53, protocol: UDP }, { port: 53, protocol: TCP }]
+---
+# The Gemini agent also needs Google. A NetworkPolicy knows addresses and not domain names, so
+# this allows every public server on port 443, not only Google. That is a gap: an agent that
+# was tricked could send what it knows to another site. Closing it needs a proxy that checks
+# names. The private ranges are left out, so this does not open a way to other pods or to the
+# Kubernetes API.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: gemini-internet
+  namespace: agent-mandate
+spec:
+  podSelector: { matchLabels: { app: gemini-agent } }
+  policyTypes: [Egress]
+  egress:
+    - to:
+        - ipBlock:
+            cidr: 0.0.0.0/0
+            except: [10.0.0.0/8, 100.64.0.0/10, 169.254.0.0/16, 172.16.0.0/12, 192.168.0.0/16]
+      ports: [{ port: 443 }]

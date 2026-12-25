@@ -1,0 +1,46 @@
+# An agent with no AI. It is a Job: it runs once and stops. The agents are in their own folder,
+# so "kubectl apply -f deploy/k8s/" starts the system but no agent.
+#
+# It needs a Secret with a mandate:
+#   kubectl -n agent-mandate create secret generic mandate --from-file=secrets/mandate.json
+# Run it, also again:
+#   kubectl replace --force -f deploy/k8s/agents/scripted-agent.yaml
+#   kubectl -n agent-mandate logs -f job/scripted-agent
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: scripted-agent
+  namespace: agent-mandate
+spec:
+  backoffLimit: 0 # do not try again by itself: an agent must not repeat its actions
+  template:
+    metadata:
+      labels:
+        app: scripted-agent
+        role: agent # the network rules use it
+    spec:
+      restartPolicy: Never
+      automountServiceAccountToken: false # no password to the Kubernetes API inside the pod
+      securityContext:
+        fsGroup: 65534 # the group of the user in the image, so it can read the mandate
+      containers:
+        - name: agent
+          image: agent-mandate-agent
+          imagePullPolicy: Never
+          command: [python, scripted_agent.py]
+          env:
+            - { name: BROKER_URL, value: "http://broker:8080" }
+            - { name: MANDATE_FILE, value: /mandate/mandate.json }
+          resources:
+            requests: { cpu: 50m, memory: 32Mi }
+            limits: { cpu: 500m, memory: 128Mi }
+          securityContext:
+            runAsNonRoot: true
+            readOnlyRootFilesystem: true # cannot change or add files
+            allowPrivilegeEscalation: false # the same as no-new-privileges in Docker
+            capabilities: { drop: [ALL] } # none of the special powers that root can have
+          volumeMounts:
+            - { name: mandate, mountPath: /mandate, readOnly: true }
+      volumes:
+        - name: mandate
+          secret: { secretName: mandate, defaultMode: 0440 }
