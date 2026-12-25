@@ -1,7 +1,7 @@
 {
   "name": "company-a",
   "customers": {
-    "dana": { "claim": "in review" },
-    "yossi": { "claim": "rejected" }
+    "dana": { "claim": "in review", "address": "1 Old Street", "policy": "active" },
+    "yossi": { "claim": "rejected", "address": "2 Hill Road", "policy": "active" }
   }
 }

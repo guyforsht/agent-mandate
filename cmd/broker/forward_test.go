@@ -2,6 +2,7 @@ package main
 
 import (
 	"bytes"
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -16,11 +17,14 @@ import (
 type fakeCompany struct {
 	paths   []string
 	headers []http.Header
+	bodies  []string
 }
 
 func (f *fakeCompany) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	f.paths = append(f.paths, r.URL.Path)
 	f.headers = append(f.headers, r.Header)
+	body, _ := io.ReadAll(r.Body)
+	f.bodies = append(f.bodies, string(body))
 	w.Header().Set("Content-Type", "application/json")
 	w.Write([]byte(`{"claim":"in review"}`))
 }
@@ -112,6 +116,24 @@ func TestCustomerComesFromTheMandate(t *testing.T) {
 	}
 	if got := company.headers[0].Get("Authorization"); got != "" {
 		t.Error("the company received the Authorization header")
+	}
+}
+
+func TestForwardPassesTheBody(t *testing.T) {
+	b := newTestBroker(t)
+	company := &fakeCompany{}
+	b.companies = map[string]string{"company-a": startCompany(t, company)}
+	_, token := issueFor(t, b, []string{"company-a"}, []string{"update_address"})
+
+	const body = `{"address":"5 New Street"}`
+	post(b, "/companies/company-a/actions/update_address", "Bearer "+token, body)
+	if len(company.bodies) != 1 || company.bodies[0] != body {
+		t.Errorf("company received %q, want %q", company.bodies, body)
+	}
+
+	rec := post(b, "/companies/company-a/actions/update_address", "Bearer "+token, strings.Repeat("a", maxBodySize+1))
+	if rec.Code != 400 || len(company.bodies) != 1 {
+		t.Errorf("too large: status = %d, %d requests reached the company, want 400 and 1", rec.Code, len(company.bodies))
 	}
 }
 

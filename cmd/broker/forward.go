@@ -1,6 +1,7 @@
 package main
 
 import (
+	"bytes"
 	"io"
 	"log"
 	"net/http"
@@ -27,14 +28,22 @@ func (b *broker) handleForward(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	// Details of the action, such as a new address. The broker does not read them.
+	body, err := io.ReadAll(http.MaxBytesReader(w, r.Body, maxBodySize))
+	if err != nil {
+		writeJSON(w, http.StatusBadRequest, errorResponse{"cannot read the request body"})
+		return
+	}
+
 	// The customer is the person in the signed mandate. The company never sees the mandate.
 	target := address + "/customers/" + url.PathEscape(m.Person) + "/actions/" + url.PathEscape(action)
-	req, err := http.NewRequestWithContext(r.Context(), http.MethodPost, target, nil)
+	req, err := http.NewRequestWithContext(r.Context(), http.MethodPost, target, bytes.NewReader(body))
 	if err != nil {
 		log.Printf("forward to %s: %v", company, err)
 		writeJSON(w, http.StatusInternalServerError, errorResponse{"could not ask the company"})
 		return
 	}
+	req.Header.Set("Content-Type", "application/json")
 	resp, err := companyClient.Do(req)
 	if err != nil {
 		log.Printf("forward to %s: %v", company, err)

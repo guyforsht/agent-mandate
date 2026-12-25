@@ -1,6 +1,6 @@
 {
   "name": "company-b",
   "customers": {
-    "dana": { "claim": "approved" }
+    "dana": { "claim": "approved", "address": "1 Old Street", "policy": "active" }
   }
 }
