@@ -49,3 +49,10 @@ Revokes must survive a restart. We use `modernc.org/sqlite`: it needs no C compi
 broker still runs in an empty image. Tradeoff: more indirect dependencies, and usually slower
 than the C version. We did not put storage in a separate Python service: it is one more thing
 to protect, and if it stops, every agent is blocked.
+
+## The lab: a local page for experiments
+
+A user interface was out of scope at first. We added a small local page because comparing many
+agent runs in a terminal is slow, and nobody but the person can say what they meant. It uses only
+the Python standard library and plain HTML, CSS and JavaScript. Tradeoff: the lab holds dana's
+secret, so it listens only on this computer and is not part of the system the agents use.

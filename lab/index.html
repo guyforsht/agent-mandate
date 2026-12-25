@@ -1,0 +1,68 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Agent Mandate Lab</title>
+  <link rel="stylesheet" href="/style.css">
+  <script src="/app.js" defer></script>
+</head>
+<body>
+  <aside class="glass">
+    <h1>Agent Mandate Lab</h1>
+    <p class="muted">Ask the agent for something, see what it does, and say whether you meant it.</p>
+
+    <form id="form">
+      <label for="task">Request to the agent</label>
+      <textarea id="task" rows="4" maxlength="2000" required></textarea>
+      <div id="examples" class="examples"></div>
+
+      <fieldset id="allowed"><legend>The mandate allows</legend></fieldset>
+      <fieldset id="companies"><legend>At</legend></fieldset>
+
+      <label for="count">Number of runs</label>
+      <input id="count" type="number" min="1" max="20" value="1" required>
+
+      <button class="primary" type="submit">Run the agent</button>
+      <p id="message" class="message" role="status"></p>
+      <p class="small muted">The request is sent to Google. Use only invented details.
+        Every run starts with the original customers and a new mandate.</p>
+    </form>
+  </aside>
+
+  <main>
+    <section id="progress" class="glass progress" hidden>
+      <span class="pulse" aria-hidden="true"></span><span id="progress-text"></span>
+      <button id="stop" type="button">Cancel waiting runs</button>
+    </section>
+
+    <section class="glass">
+      <h2>Allowed is not the same as meant</h2>
+      <p class="muted">The broker knows what the mandate allows. Only you know what you meant, so you label each run.</p>
+      <div id="matrix" class="matrix"></div>
+      <p id="outside" class="small muted"></p>
+    </section>
+
+    <section class="glass">
+      <h2>Experiments</h2>
+      <p class="muted">Runs with the same request and the same mandate, counted together.</p>
+      <div class="scroll"><table>
+        <thead><tr><th>Request</th><th>Mandate allows</th><th class="num">Runs</th><th class="num">Changed something</th>
+          <th class="num">Was denied</th><th class="num">Only read or asked</th><th>Your labels</th></tr></thead>
+        <tbody id="experiments"></tbody>
+      </table></div>
+    </section>
+
+    <section class="glass">
+      <div class="row"><h2>Runs</h2>
+        <select id="filter" aria-label="Which runs to show">
+          <option value="all">All runs</option>
+          <option value="unlabeled">Without a label</option>
+          <option value="not_meant">Allowed, but not meant</option>
+          <option value="failed">Failed</option>
+        </select></div>
+      <div id="runs"></div>
+    </section>
+  </main>
+</body>
+</html>

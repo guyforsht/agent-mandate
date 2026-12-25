@@ -110,6 +110,20 @@ docker compose -f deploy/compose/compose.yaml run --rm --build gemini-agent \
 The model never sees the mandate. The code that runs its tools adds it. The container has no
 signing key and no personal secret, cannot change its own files, and cannot reach the companies.
 
+### The lab
+
+A local page for experiments: write a request, choose what the mandate allows, run the Gemini
+agent up to 20 times, and label each run. It shows what the mandate allowed next to what the
+person meant.
+
+```bash
+python3 lab/server.py
+```
+
+Then open <http://127.0.0.1:8090>. The lab is a tool for experiments, not part of the system. It
+acts as dana, so it reads her secret and listens only on this computer. The page itself never gets
+the secret, a mandate or the API key. The runs are saved in `data/lab.db`.
+
 ### Stop and test
 
 Stop everything. Do not add `-v`: it deletes the database, and then revoked mandates that have
@@ -124,6 +138,7 @@ Run the tests:
 ```bash
 go test ./...
 python3 -m unittest discover agents
+python3 -m unittest discover lab
 ```
 
 ## Key decisions
@@ -175,4 +190,5 @@ More in [docs/decisions.md](docs/decisions.md).
 | `cmd/broker/`, `cmd/company/` | The two programs |
 | `deploy/compose/` | Dockerfiles, Compose file and the invented customers |
 | `agents/` | The two agents, and the code that adds the mandate to each request |
+| `lab/` | A local page to run the Gemini agent and label what it did |
 | `scripts/` | The demo, and the tools that create a key and a secret |
