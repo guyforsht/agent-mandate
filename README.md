@@ -244,8 +244,8 @@ More in [docs/decisions.md](docs/decisions.md).
   not domain names, so it cannot allow only Google. A tricked agent could send out what it knows.
 - **A Kubernetes Secret is not encrypted by base64.** Whoever may read Secrets in the cluster can
   read the signing key.
-- **It is a local demo.** There is no HTTPS, no limit on the number of requests, and nothing
-  deletes old log lines.
+- **It is a local demo.** There is no HTTPS. Nothing limits the number of requests or deletes old
+  log lines, so an agent could fill the disk, and then the broker denies everyone.
 
 ## Status
 
