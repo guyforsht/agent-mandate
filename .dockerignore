@@ -1,0 +1,7 @@
+# Docker sees nothing except what is listed here, so keys and secrets cannot end up in an image.
+*
+!go.mod
+!go.sum
+!cmd
+!internal
+**/.DS_Store

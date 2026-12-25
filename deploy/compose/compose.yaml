@@ -1,0 +1,43 @@
+name: agent-mandate
+
+services:
+  # The only service that this computer can reach, and the only one that can reach the companies.
+  broker:
+    build:
+      context: ../..
+      dockerfile: deploy/compose/broker.Dockerfile
+    environment:
+      COMPANIES: '{"company-a":"http://company-a:8080","company-b":"http://company-b:8080"}'
+    volumes:
+      - ../../keys:/keys:ro
+    ports:
+      - "127.0.0.1:8080:8080"
+    networks: [agents, companies]
+
+  # Two companies from one image. Only the mounted file is different.
+  # There is no "ports" section on purpose: this computer cannot reach them.
+  company-a:
+    image: agent-mandate-company
+    build:
+      context: ../..
+      dockerfile: deploy/compose/company.Dockerfile
+    volumes:
+      - ./company-a.json:/company.json:ro
+    networks: [companies]
+
+  company-b:
+    image: agent-mandate-company
+    build:
+      context: ../..
+      dockerfile: deploy/compose/company.Dockerfile
+    volumes:
+      - ./company-b.json:/company.json:ro
+    networks: [companies]
+
+networks:
+  # The agents' side. In stage 3 the agents will join it.
+  agents:
+  # Of the services above, only the broker and the companies are here. "internal" also means
+  # no way out to the internet.
+  companies:
+    internal: true
