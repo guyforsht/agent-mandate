@@ -4,4 +4,7 @@
 !go.sum
 !cmd
 !internal
+!agents
+**/__pycache__
+agents/test_*.py
 **/.DS_Store

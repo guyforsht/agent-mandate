@@ -13,6 +13,9 @@
 *.sqlite
 *.sqlite3
 
+# Python
+__pycache__/
+
 # Editor and system files
 .idea/
 .DS_Store
