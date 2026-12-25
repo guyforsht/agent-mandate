@@ -21,6 +21,7 @@ type broker struct {
 	people      *person.List
 	revocations *mandate.RevocationList
 	audit       *audit.Log
+	companies   map[string]string // name to address
 }
 
 type verifyRequest struct {

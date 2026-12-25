@@ -32,6 +32,7 @@ func (b *broker) routes() http.Handler {
 	mux.HandleFunc("POST /mandates", b.handleIssue)
 	mux.HandleFunc("POST /mandates/{id}/revoke", b.handleRevoke)
 	mux.HandleFunc("POST /verify", b.handleVerify)
+	mux.HandleFunc("POST /companies/{company}/actions/{action}", b.handleForward)
 	return mux
 }
 
@@ -44,16 +45,24 @@ func main() {
 	if err != nil {
 		log.Fatal(err)
 	}
+	companies, err := parseCompanies(os.Getenv("COMPANIES"))
+	if err != nil {
+		log.Fatal(err)
+	}
 	b := &broker{
 		publicKey:   privateKey.Public().(ed25519.PublicKey),
 		privateKey:  privateKey,
 		people:      people,
 		revocations: mandate.NewRevocationList(),
 		audit:       audit.New(os.Stdout),
+		companies:   companies,
 	}
 
-	// 127.0.0.1 means only this computer can connect.
-	addr := "127.0.0.1:8080"
+	// 127.0.0.1 means only this computer can connect. In a container LISTEN is ":8080".
+	addr := os.Getenv("LISTEN")
+	if addr == "" {
+		addr = "127.0.0.1:8080"
+	}
 	log.Printf("broker listening on http://%s", addr)
 	log.Fatal(http.ListenAndServe(addr, b.routes()))
 }
