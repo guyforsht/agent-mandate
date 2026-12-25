@@ -1,0 +1,75 @@
+# A fake insurance company. company-b.yaml is the same, with another name and other customers.
+
+# The file that the program reads when it starts. Nothing in it is secret.
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: company-a
+  namespace: agent-mandate
+data:
+  company.json: |
+    {
+      "name": "company-a",
+      "customers": {
+        "dana": { "claim": "in review", "address": "1 Old Street", "policy": "active" },
+        "yossi": { "claim": "rejected", "address": "2 Hill Road", "policy": "active" }
+      }
+    }
+---
+# What to run. If the pod stops, Kubernetes starts a new one.
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: company-a
+  namespace: agent-mandate
+spec:
+  replicas: 1 # changes are kept in memory, so two copies would give different answers
+  selector:
+    matchLabels: { app: company-a }
+  template:
+    metadata:
+      labels:
+        app: company-a
+        role: company # both companies have it, so one network rule can cover them
+    spec:
+      automountServiceAccountToken: false # no password to the Kubernetes API inside the pod
+      containers:
+        - name: company
+          image: agent-mandate-company
+          imagePullPolicy: Never # built on this computer, see "minikube image load"
+          ports:
+            - containerPort: 8080
+          # The port opens only after the company file was read, so an open port means "ready".
+          readinessProbe: # fails: the Service sends no requests to this pod
+            tcpSocket: { port: 8080 }
+            periodSeconds: 5
+          livenessProbe: # fails 3 times: the container is started again
+            tcpSocket: { port: 8080 }
+            periodSeconds: 10
+          resources:
+            requests: { cpu: 10m, memory: 16Mi } # kept for this container
+            limits: { cpu: 100m, memory: 64Mi } # it cannot use more
+          securityContext: # the same rules as in Docker Compose for the agents
+            runAsNonRoot: true
+            readOnlyRootFilesystem: true
+            allowPrivilegeEscalation: false
+            capabilities: { drop: [ALL] }
+          volumeMounts:
+            - name: config
+              mountPath: /company.json
+              subPath: company.json
+      volumes:
+        - name: config
+          configMap: { name: company-a }
+---
+# A fixed name in the network, http://company-a:8080, also when the pod is replaced.
+# The type is ClusterIP, the default: nothing outside the cluster can reach it.
+apiVersion: v1
+kind: Service
+metadata:
+  name: company-a
+  namespace: agent-mandate
+spec:
+  selector: { app: company-a }
+  ports:
+    - port: 8080

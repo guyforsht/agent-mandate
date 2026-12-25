@@ -1,0 +1,69 @@
+# The second fake insurance company. The comments are in company-a.yaml.
+
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: company-b
+  namespace: agent-mandate
+data:
+  company.json: |
+    {
+      "name": "company-b",
+      "customers": {
+        "dana": { "claim": "approved", "address": "1 Old Street", "policy": "active" }
+      }
+    }
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: company-b
+  namespace: agent-mandate
+spec:
+  replicas: 1
+  selector:
+    matchLabels: { app: company-b }
+  template:
+    metadata:
+      labels:
+        app: company-b
+        role: company
+    spec:
+      automountServiceAccountToken: false
+      containers:
+        - name: company
+          image: agent-mandate-company
+          imagePullPolicy: Never
+          ports:
+            - containerPort: 8080
+          readinessProbe:
+            tcpSocket: { port: 8080 }
+            periodSeconds: 5
+          livenessProbe:
+            tcpSocket: { port: 8080 }
+            periodSeconds: 10
+          resources:
+            requests: { cpu: 10m, memory: 16Mi }
+            limits: { cpu: 100m, memory: 64Mi }
+          securityContext:
+            runAsNonRoot: true
+            readOnlyRootFilesystem: true
+            allowPrivilegeEscalation: false
+            capabilities: { drop: [ALL] }
+          volumeMounts:
+            - name: config
+              mountPath: /company.json
+              subPath: company.json
+      volumes:
+        - name: config
+          configMap: { name: company-b }
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: company-b
+  namespace: agent-mandate
+spec:
+  selector: { app: company-b }
+  ports:
+    - port: 8080

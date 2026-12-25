@@ -1,0 +1,6 @@
+# Everything of this project lives in one namespace. The name of this file starts with 00
+# because kubectl reads files in order, and the namespace must exist before the rest.
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: agent-mandate
