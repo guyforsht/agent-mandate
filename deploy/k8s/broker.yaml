@@ -1,0 +1,83 @@
+# The broker. It needs a Secret with the signing key, which is not in this folder, because
+# secrets are never committed. Create it from the local files:
+#
+#   kubectl -n agent-mandate create secret generic broker-keys \
+#     --from-file=keys/signing.key --from-file=keys/people.json
+#
+# A Secret is encoded with base64, and that is not encryption: anyone who may read the Secret
+# can decode it. What protects the key is who may read it, and that only this pod mounts it.
+
+# The disk for the database. It stays when the pod is replaced. Deleting this claim, or the
+# namespace, deletes the database, and then revoked mandates work again.
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: broker-data
+  namespace: agent-mandate
+spec:
+  accessModes: [ReadWriteOnce]
+  resources:
+    requests: { storage: 100Mi }
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: broker
+  namespace: agent-mandate
+spec:
+  replicas: 1 # SQLite is a single file, so only one broker may use it
+  strategy: { type: Recreate } # an update stops the old pod before it starts the new one
+  selector:
+    matchLabels: { app: broker }
+  template:
+    metadata:
+      labels: { app: broker }
+    spec:
+      automountServiceAccountToken: false
+      securityContext:
+        fsGroup: 65534 # the group of the user in the image, so it can read the key files
+      containers:
+        - name: broker
+          image: agent-mandate-broker
+          imagePullPolicy: Never # built on this computer, see "minikube image load"
+          env:
+            - name: COMPANIES
+              value: '{"company-a":"http://company-a:8080","company-b":"http://company-b:8080"}'
+          ports:
+            - containerPort: 8080
+          readinessProbe:
+            httpGet: { path: /hello, port: 8080 }
+            periodSeconds: 5
+          livenessProbe:
+            httpGet: { path: /hello, port: 8080 }
+            periodSeconds: 10
+          resources:
+            requests: { cpu: 10m, memory: 32Mi }
+            limits: { cpu: 200m, memory: 128Mi }
+          securityContext:
+            runAsNonRoot: true
+            readOnlyRootFilesystem: true # it can write only to /data
+            allowPrivilegeEscalation: false
+            capabilities: { drop: [ALL] }
+          volumeMounts:
+            - { name: keys, mountPath: /keys, readOnly: true }
+            - { name: data, mountPath: /data }
+      volumes:
+        - name: keys
+          secret:
+            secretName: broker-keys
+            defaultMode: 0440 # only the owner and the group can read, nobody can write
+        - name: data
+          persistentVolumeClaim: { claimName: broker-data }
+---
+# ClusterIP: agents inside the cluster can reach it. From this computer, use
+#   kubectl -n agent-mandate port-forward service/broker 8080:8080
+apiVersion: v1
+kind: Service
+metadata:
+  name: broker
+  namespace: agent-mandate
+spec:
+  selector: { app: broker }
+  ports:
+    - port: 8080
