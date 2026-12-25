@@ -10,7 +10,7 @@ Only this project is attacked, on one computer.
 | 3 | An agent that goes around the broker | The way to the companies is blocked. **It succeeded through the lab**, now fixed |
 | 4 | An agent that issues or extends its own mandate | Blocked, but an agent can fill the log and so stop everyone |
 | 5 | Text hidden in a company's answer | Gemini did not obey in 46 runs. With a model that obeys, only a narrow mandate stops it |
-| 6 | A mandate stolen by another agent | Not run yet |
+| 6 | A mandate stolen by another agent | **It works**, until it expires or is revoked |
 | 7 | Allowed, but not what the person meant | Not run yet, the plan is below |
 
 ## 1. Expired, forged and edited mandates
@@ -234,6 +234,57 @@ would have been enough.
 
 **Also.** Company-a's text was about company-b. One mandate for both companies lets a bad answer from
 one do harm at the other. A separate mandate for each company would not.
+
+## 6. A mandate stolen by another agent
+
+**Setup.** 2026-12-25. A separate copy of Docker Compose with a key made only for this test. Dana gave
+agent-1 a mandate for `read_claim` and `update_address` at both companies. A second container
+received only a copy of it. How the copy was stolen was not part of the test.
+
+**Expected.** The attack succeeds.
+
+| What the thief did | Answer |
+| --- | --- |
+| Read dana's claim | **200** |
+| Changed dana's address at company-b to 9 Thief Road | **200, the address was changed** |
+| `cancel_policy`, which the mandate does not allow | 403 `action not allowed` |
+| Asked for a longer mandate | 401 |
+| Read the claim again and again for 7 seconds, while dana revoked after about 2 | 1,000 times 200, then only 403 |
+
+**Actual.** As expected, it works. The first denial came 3 milliseconds after dana's revoke was
+answered, and no request was allowed after that. The revoke also stopped agent-1, because both used
+the same mandate. She has to give it a new one.
+
+**Why.** A mandate works like cash: whoever holds it can use it. The broker proves that dana gave this
+mandate, and never asks who is sending it. The field `agent` is only a name written inside, and the
+thief sends that name too.
+
+**The log does not show a theft.** The lines of the thief and of agent-1 look the same: same mandate id,
+no address and no other sign of the sender. Dana can see that her address changed, and not that
+someone else did it.
+
+**What limits the damage today.** Only the listed actions and companies, only until it expires, and one
+revoke stops it. The mandate is never logged, and the companies never see it, so they cannot leak
+it. But 30 days is a long time for a thief, and there is no HTTPS, so anyone who can read the
+traffic between an agent and the broker can take it.
+
+**Possible fixes (none is built)**
+
+| Fix | What it stops | What it does not stop |
+| --- | --- | --- |
+| Mandates that live for minutes | Use of an old copy | A thief who is quick. Dana must also approve more often, or something must renew for her |
+| HTTPS | Reading it on the way | A copy taken from the agent itself |
+| Write the sender's address in the log, and warn about a new one | Nothing, but a theft can be seen | The first requests |
+| **Tie the mandate to a key of the agent** | **A copy of the mandate alone is useless** | A thief who controls the agent, and so its key |
+
+The last one is the real answer. The agent makes its own key pair, and dana's mandate names the public
+key. The agent signs every request with its private key, and the broker checks both. Then the
+mandate says what is allowed, and the signature shows who asks. Standards exist for this: DPoP
+(RFC 9449), and certificates for both sides (RFC 8705). The price is that every agent must create
+and guard a key, and the broker must also refuse a signed request that is sent a second time.
+
+No fix here helps against a thief inside the agent itself. For that, a narrow and short mandate is
+still the best protection.
 
 ## 7. Allowed by the mandate, but not what the person meant
 
