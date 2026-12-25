@@ -37,12 +37,14 @@ func TestCheck(t *testing.T) {
 	revoked := active
 	revoked.ID = "m-revoked"
 	expired := active
+	expired.ID = "m-expired"
 	expired.ExpiresAt = time.Now().Add(-time.Hour)
 
 	activeToken := signWith(t, jwt.SigningMethodEdDSA, active.toClaims(), privateKey)
 	revokedToken := signWith(t, jwt.SigningMethodEdDSA, revoked.toClaims(), privateKey)
 	expiredToken := signWith(t, jwt.SigningMethodEdDSA, expired.toClaims(), privateKey)
 	strangerToken := signWith(t, jwt.SigningMethodEdDSA, active.toClaims(), strangerKey)
+	expiredStrangerToken := signWith(t, jwt.SigningMethodEdDSA, expired.toClaims(), strangerKey)
 
 	list := fakeChecker{
 		{"dana", revoked.ID}: true,
@@ -61,7 +63,9 @@ func TestCheck(t *testing.T) {
 		{"revoked at first company", revokedToken, list, "company-a", "read_claim", revoked.ID, Decision{false, "mandate revoked"}},
 		{"revoked at second company", revokedToken, list, "company-b", "read_claim", revoked.ID, Decision{false, "mandate revoked"}},
 		{"cannot check revocation", activeToken, brokenChecker{}, "company-a", "read_claim", active.ID, Decision{false, "cannot check revocation"}},
-		{"expired", expiredToken, list, "company-a", "read_claim", "", Decision{false, "mandate expired"}},
+		{"expired", expiredToken, list, "company-a", "read_claim", expired.ID, Decision{false, "mandate expired"}},
+		// Anyone could have written this id, so it must not get into the log.
+		{"expired with a wrong signing key", expiredStrangerToken, list, "company-a", "read_claim", "", Decision{false, "mandate is not valid"}},
 		{"changed payload", changeAction(t, activeToken), list, "company-a", "cancel_policy", "", Decision{false, "mandate is not valid"}},
 		{"wrong signing key", strangerToken, list, "company-a", "read_claim", "", Decision{false, "mandate is not valid"}},
 		{"wrong company", activeToken, list, "company-c", "read_claim", active.ID, Decision{false, "company not allowed"}},

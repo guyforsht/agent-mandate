@@ -14,11 +14,12 @@ type RevocationChecker interface {
 
 // Check runs every check on one request, in order: the token is real and not expired,
 // it was not revoked, and it allows this action at this company.
-// The returned mandate is empty if the token could not be trusted.
+// The returned mandate is empty if the token could not be trusted, and holds only the id if
+// it expired.
 func Check(token string, key ed25519.PublicKey, revocations RevocationChecker, company, action string) (Mandate, Decision) {
 	m, err := Verify(token, key)
 	if errors.Is(err, jwt.ErrTokenExpired) {
-		return Mandate{}, Decision{Reason: "mandate expired"}
+		return m, Decision{Reason: "mandate expired"}
 	}
 	if err != nil {
 		return Mandate{}, Decision{Reason: "mandate is not valid"}

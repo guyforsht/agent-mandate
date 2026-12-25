@@ -40,6 +40,7 @@ func TestVerify(t *testing.T) {
 		{"expired", signWith(t, jwt.SigningMethodEdDSA, expired.toClaims(), privateKey), "token is expired"},
 		{"no expiry", signWith(t, jwt.SigningMethodEdDSA, noExpiry, privateKey), "missing required claim"},
 		{"changed payload", changeAction(t, validToken), "verification error"},
+		{"last character changed", changeLastCharacter(t, validToken), "illegal base64"},
 		{"wrong signing key", signWith(t, jwt.SigningMethodEdDSA, valid.toClaims(), strangerKey), "verification error"},
 		{"algorithm none", signWith(t, jwt.SigningMethodNone, valid.toClaims(), jwt.UnsafeAllowNoneSignatureType), "signing method none is invalid"},
 		// The attacker knows our public key and uses it as a shared secret.
@@ -69,8 +70,12 @@ func TestVerify(t *testing.T) {
 			if err == nil || !strings.Contains(err.Error(), tt.wantErr) {
 				t.Errorf("error = %v, want one containing %q", err, tt.wantErr)
 			}
-			if !reflect.DeepEqual(got, Mandate{}) {
-				t.Errorf("rejected token still returned a mandate: %+v", got)
+			var want Mandate
+			if tt.name == "expired" {
+				want.ID = valid.ID // only the id, for the log: no person and no permissions
+			}
+			if !reflect.DeepEqual(got, want) {
+				t.Errorf("rejected token returned %+v, want %+v", got, want)
 			}
 		})
 	}
@@ -93,6 +98,27 @@ func signWith(t *testing.T, method jwt.SigningMethod, c claims, key any) string 
 		t.Fatalf("sign: %v", err)
 	}
 	return token
+}
+
+// changeLastCharacter writes the same signature with other characters. The last character
+// holds 2 bits of the signature and 4 unused bits, and this changes an unused one.
+func changeLastCharacter(t *testing.T, token string) string {
+	t.Helper()
+	const alphabet = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_"
+	last := len(token) - 1
+	changed := token[:last] + string(alphabet[strings.IndexByte(alphabet, token[last])^1])
+
+	signature := func(token string) string {
+		plain, err := base64.RawURLEncoding.DecodeString(token[strings.LastIndex(token, ".")+1:])
+		if err != nil {
+			t.Fatalf("decode signature: %v", err)
+		}
+		return string(plain)
+	}
+	if signature(changed) != signature(token) {
+		t.Fatal("the signature itself was changed")
+	}
+	return changed
 }
 
 // changeAction edits the payload of a token and keeps the old signature.
