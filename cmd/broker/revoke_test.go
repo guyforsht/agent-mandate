@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"encoding/json"
 	"fmt"
+	"io"
 	"strings"
 	"testing"
 	"time"
@@ -15,7 +16,7 @@ import (
 func TestWholeProcess(t *testing.T) {
 	b := newTestBroker(t)
 	var logged bytes.Buffer
-	b.audit = audit.New(&logged)
+	b.audit = audit.New(&logged, b.db)
 
 	rec := post(b, "/mandates", "Bearer "+danaSecret, fmt.Sprintf(
 		`{"agent":"agent-1","companies":["company-a","company-b"],"actions":["read_claim"],"expires_at":%q}`,
@@ -76,7 +77,7 @@ func TestDatabaseIsDown(t *testing.T) {
 	company := &fakeCompany{}
 	b.companies = map[string]string{"company-a": startCompany(t, company)}
 	id, token := issueFor(t, b, []string{"company-a"}, []string{"read_claim"})
-	b.revocations.Close()
+	b.db.Close()
 
 	rec := post(b, "/companies/company-a/actions/read_claim", "Bearer "+token, "")
 	if want := `{"error":"cannot check revocation"}`; rec.Code != 403 || strings.TrimSpace(rec.Body.String()) != want {
@@ -87,6 +88,36 @@ func TestDatabaseIsDown(t *testing.T) {
 	}
 	if rec := post(b, "/mandates/"+id+"/revoke", "Bearer "+danaSecret, ""); rec.Code != 500 {
 		t.Errorf("revoke: status = %d, want 500", rec.Code)
+	}
+}
+
+// Revokes can be checked but the log cannot be written: nothing is allowed without a log line,
+// and dana can still revoke.
+func TestLogIsDown(t *testing.T) {
+	b := newTestBroker(t)
+	company := &fakeCompany{}
+	b.companies = map[string]string{"company-a": startCompany(t, company)}
+	id, token := issueFor(t, b, []string{"company-a"}, []string{"read_claim"})
+	closed := newTestStore(t)
+	closed.Close()
+	b.audit = audit.New(io.Discard, closed)
+
+	rec := post(b, "/companies/company-a/actions/read_claim", "Bearer "+token, "")
+	if want := `{"error":"cannot log the decision"}`; rec.Code != 403 || strings.TrimSpace(rec.Body.String()) != want {
+		t.Errorf("got %d %s, want 403 %s", rec.Code, rec.Body, want)
+	}
+	if len(company.paths) != 0 {
+		t.Error("the request reached the company")
+	}
+	rec = post(b, "/mandates", "Bearer "+danaSecret, issueBody("read_claim", time.Hour, ""))
+	if rec.Code != 500 || strings.Contains(rec.Body.String(), "mandate\":") {
+		t.Errorf("issue: got %d %s, want 500 without a mandate", rec.Code, rec.Body)
+	}
+	if rec := post(b, "/mandates/"+id+"/revoke", "Bearer "+danaSecret, ""); rec.Code != 200 {
+		t.Errorf("revoke: status = %d, want 200", rec.Code)
+	}
+	if revoked, err := b.db.IsRevoked("dana", id); err != nil || !revoked {
+		t.Errorf("IsRevoked = %v, %v, want true", revoked, err)
 	}
 }
 
@@ -101,7 +132,7 @@ func TestRevokeAnswer(t *testing.T) {
 func TestUnreadableRequestIsLogged(t *testing.T) {
 	b := newTestBroker(t)
 	var logged bytes.Buffer
-	b.audit = audit.New(&logged)
+	b.audit = audit.New(&logged, b.db)
 
 	post(b, "/verify", "", "hello")
 	if !strings.Contains(logged.String(), `"result":"deny"`) {

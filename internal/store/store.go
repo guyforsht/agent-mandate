@@ -12,7 +12,7 @@ import (
 
 var errMissing = errors.New("person or mandate id is empty")
 
-// Each row is one revoke, together with the person who asked for it. A mandate is revoked
+// Each row of revocations is one revoke, together with the person who asked for it. A mandate is revoked
 // only if its own person asked, so nobody can revoke a mandate of someone else.
 const createTables = `
 CREATE TABLE IF NOT EXISTS revocations (
@@ -20,7 +20,27 @@ CREATE TABLE IF NOT EXISTS revocations (
 	mandate_id TEXT NOT NULL,
 	revoked_at TEXT NOT NULL,
 	PRIMARY KEY (person, mandate_id)
+);
+CREATE TABLE IF NOT EXISTS audit_log (
+	id         INTEGER PRIMARY KEY, -- 1, 2, 3: the order of events
+	time       TEXT NOT NULL,
+	event      TEXT NOT NULL,
+	mandate_id TEXT NOT NULL,
+	person     TEXT NOT NULL,
+	agent      TEXT NOT NULL,
+	company    TEXT NOT NULL,
+	action     TEXT NOT NULL,
+	result     TEXT NOT NULL,
+	reason     TEXT NOT NULL
 )`
+
+// Event is one line of the audit log. Fields that do not fit the event stay empty.
+type Event struct {
+	Name                     string
+	MandateID, Person, Agent string
+	Company, Action          string
+	Result, Reason           string
+}
 
 // Store is an open database.
 type Store struct {
@@ -78,4 +98,16 @@ func (s *Store) IsRevoked(person, id string) (bool, error) {
 		return false, fmt.Errorf("check revoke: %w", err)
 	}
 	return revoked, nil
+}
+
+// AddEvent adds a line to the audit log. When it returns without an error, the line is in the file.
+func (s *Store) AddEvent(e Event) error {
+	_, err := s.db.Exec(
+		`INSERT INTO audit_log (time, event, mandate_id, person, agent, company, action, result, reason)
+		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+		time.Now().UTC().Format(time.RFC3339), e.Name, e.MandateID, e.Person, e.Agent, e.Company, e.Action, e.Result, e.Reason)
+	if err != nil {
+		return fmt.Errorf("save audit event: %w", err)
+	}
+	return nil
 }

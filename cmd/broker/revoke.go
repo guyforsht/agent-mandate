@@ -19,12 +19,15 @@ func (b *broker) handleRevoke(w http.ResponseWriter, r *http.Request) {
 	}
 
 	id := r.PathValue("id")
-	if err := b.revocations.Revoke(name, id); err != nil {
+	if err := b.db.Revoke(name, id); err != nil {
 		log.Printf("revoke mandate: %v", err)
 		writeJSON(w, http.StatusInternalServerError, errorResponse{"could not revoke the mandate"})
 		return
 	}
-	b.audit.RevokeRequested(id, name)
+	// The revoke is already saved, so a problem with the log must not hide it from the person.
+	if err := b.audit.RevokeRequested(id, name); err != nil {
+		log.Printf("log revoke: %v", err)
+	}
 	// Not "revoked": we do not know whether this person has a mandate with this id.
 	writeJSON(w, http.StatusOK, revokeResponse{ID: id, Status: "revoke recorded"})
 }

@@ -44,7 +44,7 @@ func (b *broker) routes() http.Handler {
 // first start, the old file is missing and revoked mandates would work again.
 func openStore(path string) (*store.Store, error) {
 	if _, err := os.Stat(path); errors.Is(err, fs.ErrNotExist) {
-		log.Printf("no database at %s: creating a new one, with no revokes", path)
+		log.Printf("no database at %s: creating a new one, with no revokes and an empty log", path)
 	}
 	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
 		return nil, fmt.Errorf("create database folder: %w", err)
@@ -61,7 +61,7 @@ func main() {
 	if err != nil {
 		log.Fatal(err)
 	}
-	revocations, err := openStore(dbPath)
+	db, err := openStore(dbPath)
 	if err != nil {
 		log.Fatal(err)
 	}
@@ -70,12 +70,12 @@ func main() {
 		log.Fatal(err)
 	}
 	b := &broker{
-		publicKey:   privateKey.Public().(ed25519.PublicKey),
-		privateKey:  privateKey,
-		people:      people,
-		revocations: revocations,
-		audit:       audit.New(os.Stdout),
-		companies:   companies,
+		publicKey:  privateKey.Public().(ed25519.PublicKey),
+		privateKey: privateKey,
+		people:     people,
+		db:         db,
+		audit:      audit.New(os.Stdout, db),
+		companies:  companies,
 	}
 
 	// 127.0.0.1 means only this computer can connect. In a container LISTEN is ":8080".

@@ -16,12 +16,12 @@ func (b *broker) handleForward(w http.ResponseWriter, r *http.Request) {
 	company, action := r.PathValue("company"), r.PathValue("action")
 	token, _ := strings.CutPrefix(r.Header.Get("Authorization"), "Bearer ")
 
-	m, decision := mandate.Check(token, b.publicKey, b.revocations, company, action)
+	m, decision := mandate.Check(token, b.publicKey, b.db, company, action)
 	address, known := b.companies[company]
 	if decision.Allowed && !known {
 		decision = mandate.Decision{Reason: "unknown company"}
 	}
-	b.audit.Decision(m.ID, company, action, decision.Allowed, decision.Reason)
+	decision = b.logDecision(m.ID, company, action, decision)
 	if !decision.Allowed {
 		writeJSON(w, http.StatusForbidden, errorResponse{decision.Reason})
 		return

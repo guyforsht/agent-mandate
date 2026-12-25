@@ -37,6 +37,12 @@ after a restart. Tradeoff: the broker cannot say "no such mandate" when the id i
 "revoke recorded" and not "revoked". Look at this again in stage 2: with SQLite the broker
 could remember who owns each mandate and report an unknown id.
 
+## No log line, no action
+
+If a decision cannot be saved in the audit log, the broker denies the request, and a new mandate
+is not handed out. A revoke still works, because stopping it would be worse than a missing line.
+Tradeoff: a full disk stops every agent, and each request waits for a write to the disk.
+
 ## SQLite inside the broker, with a library written only in Go
 
 Revokes must survive a restart. We use `modernc.org/sqlite`: it needs no C compiler, so the

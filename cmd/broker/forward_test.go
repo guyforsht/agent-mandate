@@ -52,7 +52,7 @@ func TestForwardOnlyWhenAllowed(t *testing.T) {
 
 	_, token := issueFor(t, b, []string{"company-a", "company-x"}, []string{"read_claim"})
 	revokedID, revoked := issueFor(t, b, []string{"company-a"}, []string{"read_claim"})
-	if err := b.revocations.Revoke("dana", revokedID); err != nil {
+	if err := b.db.Revoke("dana", revokedID); err != nil {
 		t.Fatal(err)
 	}
 
@@ -73,7 +73,7 @@ func TestForwardOnlyWhenAllowed(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			companyA.paths, companyB.paths = nil, nil
 			var logged bytes.Buffer
-			b.audit = audit.New(&logged)
+			b.audit = audit.New(&logged, b.db)
 
 			rec := post(b, "/companies/"+tt.company+"/actions/"+tt.action, tt.authorization, "")
 

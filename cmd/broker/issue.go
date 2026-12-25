@@ -60,13 +60,20 @@ func (b *broker) handleIssue(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusInternalServerError, errorResponse{"could not issue the mandate"})
 		return
 	}
-	b.audit.Issued(id, name, req.Agent)
+	// A mandate that is not in the log is not handed out.
+	if err := b.audit.Issued(id, name, req.Agent); err != nil {
+		log.Printf("log issue: %v", err)
+		writeJSON(w, http.StatusInternalServerError, errorResponse{"could not issue the mandate"})
+		return
+	}
 	writeJSON(w, http.StatusCreated, issueResponse{ID: id, Mandate: token})
 }
 
 // refuse logs and answers a request to issue or revoke that is not accepted.
 func (b *broker) refuse(w http.ResponseWriter, status int, operation, person, reason string) {
-	b.audit.Refused(operation, person, reason)
+	if err := b.audit.Refused(operation, person, reason); err != nil {
+		log.Printf("log refusal: %v", err)
+	}
 	writeJSON(w, status, errorResponse{reason})
 }
 

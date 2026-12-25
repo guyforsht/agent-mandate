@@ -51,12 +51,13 @@ func newTestBroker(t *testing.T) *broker {
 	if err != nil {
 		t.Fatalf("Load: %v", err)
 	}
+	db := newTestStore(t)
 	return &broker{
-		publicKey:   publicKey,
-		privateKey:  privateKey,
-		people:      people,
-		revocations: newTestStore(t),
-		audit:       audit.New(io.Discard),
+		publicKey:  publicKey,
+		privateKey: privateKey,
+		people:     people,
+		db:         db,
+		audit:      audit.New(io.Discard, db),
 	}
 }
 
@@ -134,7 +135,7 @@ func TestIssueRejects(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			b := newTestBroker(t)
 			var logged bytes.Buffer
-			b.audit = audit.New(&logged)
+			b.audit = audit.New(&logged, b.db)
 
 			rec := post(b, "/mandates", tt.authorization, tt.body)
 			if !strings.Contains(logged.String(), `"msg":"refused","operation":"issue"`) {
