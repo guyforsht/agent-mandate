@@ -9,7 +9,7 @@ services:
     environment:
       COMPANIES: '{"company-a":"http://company-a:8080","company-b":"http://company-b:8080"}'
     volumes:
-      - ../../keys:/keys:ro
+      - ${KEYS_DIR:-../../keys}:/keys:ro # the demo uses its own keys
       - broker-data:/data
     ports:
       - "127.0.0.1:8080:8080"

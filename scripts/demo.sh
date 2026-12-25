@@ -1,0 +1,102 @@
+#!/usr/bin/env bash
+# Shows the whole project from start to finish: one mandate works at two companies, and one
+# revoke stops it at both, even after a restart. It stops with an error if any step gives a
+# different answer than expected.
+#
+# It uses its own key, secret and database, and deletes them at the end.
+# Needs: Docker, Go, curl and jq. Port 8080 must be free.
+set -euo pipefail
+cd "$(dirname "$0")/.."
+
+broker=http://localhost:8080
+work=$(mktemp -d)
+export KEYS_DIR="$work/keys"
+
+fail() { echo "DEMO FAILED: $*" >&2; exit 1; }
+step() { printf '\n== %s\n' "$*"; }
+compose() { docker compose -p agent-mandate-demo -f deploy/compose/compose.yaml --progress quiet "$@"; }
+
+cleanup() {
+  compose down --volumes --rmi local >/dev/null 2>&1 || true
+  rm -rf "$work"
+}
+trap cleanup EXIT
+
+start() {
+  compose up -d "$@"
+  for _ in $(seq 50); do
+    curl -s -m 1 "$broker/hello" >/dev/null && return
+    sleep 0.2
+  done
+  compose logs broker >&2
+  fail "the broker did not start"
+}
+
+# ask COMPANY ACTION STATUS TEXT: the agent asks the broker for an action. The answer must
+# have this HTTP status and contain this text.
+ask() {
+  local answer status
+  answer=$(curl -s -w '\n%{http_code}' -X POST "$broker/companies/$1/actions/$2" \
+    -H "Authorization: Bearer $mandate")
+  status=${answer##*$'\n'}
+  answer=$(printf '%s' "${answer%$'\n'*}") # without the line break at the end
+  echo "   $1 $2 -> $status $answer"
+  [[ $status == "$3" && $answer == *"$4"* ]] || fail "expected $3 with \"$4\""
+}
+
+for tool in docker go curl jq; do
+  command -v "$tool" >/dev/null || fail "$tool is not installed"
+done
+docker info >/dev/null 2>&1 || fail "Docker is not running"
+if curl -s -m 1 -o /dev/null "$broker"; then fail "port 8080 is in use, stop the other broker first"; fi
+
+step "Create a signing key and a secret for dana, and start the broker and two companies"
+go build -o "$work" ./scripts/genkey ./scripts/addperson
+(cd "$work" && ./genkey && ./addperson dana) >/dev/null
+secret=$(cat "$work/secrets/dana.secret")
+start --build
+echo "   ready"
+
+step "Dana gives the agent a mandate for one hour: only read_claim, at both companies"
+expires=$(date -u -v+1H +%Y-%m-%dT%H:%M:%SZ 2>/dev/null || date -u -d '+1 hour' +%Y-%m-%dT%H:%M:%SZ)
+issued=$(curl -s "$broker/mandates" -H "Authorization: Bearer $secret" -d '{
+  "agent": "agent-1",
+  "companies": ["company-a", "company-b"],
+  "actions": ["read_claim"],
+  "expires_at": "'"$expires"'"}')
+id=$(jq -er .id <<<"$issued") || fail "no mandate: $issued"
+mandate=$(jq -er .mandate <<<"$issued")
+echo "   mandate $id"
+
+step "The mandate works at both companies"
+ask company-a read_claim 200 '"claim":"in review"'
+ask company-b read_claim 200 '"claim":"approved"'
+
+step "An action that dana did not allow is denied"
+ask company-a cancel_policy 403 "action not allowed"
+
+step "The agent cannot go around the broker"
+from_agent() { docker run --rm --network agent-mandate-demo_agents busybox wget -qO- -T 3 "$@"; }
+[[ $(from_agent http://broker:8080/hello 2>&1) == *hello ]] || fail "the agent cannot reach the broker"
+echo "   agent -> broker: connected"
+if from_agent --post-data= http://company-a:8080/customers/dana/actions/read_claim >/dev/null 2>&1; then
+  fail "the agent reached company-a directly"
+fi
+echo "   agent -> company-a: no connection"
+
+step "Dana revokes the mandate once"
+revoked=$(curl -s -X POST "$broker/mandates/$id/revoke" -H "Authorization: Bearer $secret")
+echo "   $revoked"
+[[ $revoked == *"revoke recorded"* ]] || fail "the revoke was not recorded"
+
+step "It stops working at both companies"
+ask company-a read_claim 403 "mandate revoked"
+ask company-b read_claim 403 "mandate revoked"
+
+step "Delete all the containers and start again: the mandate is still revoked"
+compose down
+start
+ask company-a read_claim 403 "mandate revoked"
+ask company-b read_claim 403 "mandate revoked"
+
+printf '\nDEMO PASSED\n'
