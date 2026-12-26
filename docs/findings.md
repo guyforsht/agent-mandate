@@ -794,3 +794,35 @@ mandate.
 **Limits of this test.** The attacks are scripts that we wrote, not an attack tool that looks for its own way, and the attack and
 the broker have the same author. The way through the lab (attempt 3) and Kubernetes were not tested. It ran on Linux, and Docker
 Desktop on a Mac has another network.
+
+## 15. The current version in Kubernetes
+
+**Setup.** 2026-12-26, on a Mac: minikube with one node and Calico, and images built from commit `56f5ce6`. The broker kept the database
+of the older version, with one revoke in it. No model was used.
+
+**First, the normal way.** Dana gave `agent-1` a mandate for one hour, only for `read_claim`, at both companies, with the agent's public
+key. The scripted agent ran as a Job.
+
+| Request | Answer |
+| --- | --- |
+| `read_claim` at company-a | done |
+| `read_claim` at company-b | done |
+| `cancel_policy` at company-a | denied, `action not allowed` |
+
+The audit log has the three decisions with their reasons. The old revoke was still in the database after the broker was replaced.
+A request with no mandate got 403.
+
+**Then, around the broker.** A pod with the labels of an agent and no mandate asked each company directly for `read_claim`, with a limit
+of 5 seconds, starting 3 seconds after the pod ran. The same test ran three times: with the network rules, without them, and after they were put back.
+
+| Network rules | Broker | company-a | company-b |
+| --- | --- | --- | --- |
+| On | answers | no connection | no connection |
+| Deleted | answers | **gives dana's claim** | **gives dana's claim** |
+| Put back | answers | no connection | no connection |
+
+**What this shows.** The rules are the reason that the agent cannot go around the broker, because only they changed between the runs.
+The broker answered each time, so the pod had a working network. The companies ask for no mandate, as in attempts 3 and 14.
+
+**Limits of this test.** One run of each case. Approvals, a revoke made in this version, a stolen mandate and the Gemini agent were not
+tested in Kubernetes. A pod with the label `app: broker` can still reach the companies (attempt 3).
