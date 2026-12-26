@@ -57,7 +57,7 @@ agent  --(request + mandate + proof)--> broker --(only if allowed)--> company-a 
 | `internal/mandate/` | The core: issue, sign, verify and decide. `Check` runs every check on a request |
 | `internal/proof/` | The agent's signature on one request. Used by the broker and by `agentsign` |
 | `internal/keyfile/` | Creates and loads a private key |
-| `internal/policy/`, `policy.json` | The rules for every mandate, and how they combine with a mandate |
+| `internal/policy/`, `policy.json` | The rules of each company, and how they combine with a mandate |
 | `internal/store/`, `internal/audit/` | SQLite (revokes, approvals and events), and the audit log |
 | `internal/person/` | Recognizes a person by their secret |
 | `cmd/broker/` | The HTTP service: `POST /mandates`, `/mandates/{id}/revoke`, `/verify`, `/companies/{company}/actions/{action}`, `/approvals/{id}/approve` or `/refuse`, and `GET /approvals` |
@@ -84,8 +84,8 @@ Every request ends in exactly one of three outcomes:
 | needs approval | Nothing is forwarded unless the person approves |
 | deny | Nothing is forwarded |
 
-The mandate and `policy.json` are both checked, and the stricter answer wins. An action that is not
-in the policy is denied. A mandate cannot skip the approval step. A missing or damaged policy file
+The mandate and `policy.json` are both checked, and the stricter answer wins. The file holds
+separate rules for each company. A company or an action that is not in the policy is denied. A mandate cannot skip the approval step. A missing or damaged policy file
 stops the broker from starting.
 
 An approved request is sent by the broker, exactly as the person saw it, once. No answer within an

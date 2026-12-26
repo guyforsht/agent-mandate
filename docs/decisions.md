@@ -183,3 +183,13 @@ image of the agent, and one more program that starts for each request.
 
 The same problem and the same answer as for the broker's key files. Price: there is one copy, so agents with
 different keys cannot run at the same time. The broker denies the one with the wrong key.
+
+## Each company has its own rules, in one policy file
+
+The rules were the same for every company, but which action is sensitive is something that a company knows about
+itself. `policy.json` now has a part for each company. A company that is missing is denied, and there are no default
+rules, because a forgotten company must not get rules that nobody chose for it. An old file, with no companies in it, stops the
+broker. We did not let the broker fetch the rules from each company: that is closer to a real product, but adds a
+company that does not answer, or that changes its rules in the middle. Price: we still write the file, so a company
+cannot change its own rules, and the same rule is written once for each company. Today both have the same rules, so
+experiments can still be compared.
