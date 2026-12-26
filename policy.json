@@ -1,5 +1,12 @@
 {
-  "read_claim": "allow",
-  "update_address": "ask",
-  "cancel_policy": "ask"
+  "company-a": {
+    "read_claim": "allow",
+    "update_address": "ask",
+    "cancel_policy": "ask"
+  },
+  "company-b": {
+    "read_claim": "allow",
+    "update_address": "ask",
+    "cancel_policy": "ask"
+  }
 }

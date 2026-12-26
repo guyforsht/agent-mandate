@@ -13,6 +13,7 @@ import (
 
 	"agent-mandate/internal/audit"
 	"agent-mandate/internal/mandate"
+	"agent-mandate/internal/policy"
 )
 
 // fakeCompany remembers the requests that reached it.
@@ -192,5 +193,44 @@ func TestParseCompanies(t *testing.T) {
 		if _, err := parseCompanies(bad); err == nil {
 			t.Errorf("parseCompanies(%s) accepted a bad value", bad)
 		}
+	}
+}
+
+// Each company decides about its own actions: the same mandate and the same action, two answers.
+func TestEachCompanyHasItsOwnRules(t *testing.T) {
+	b := newTestBroker(t)
+	companyA, companyB := &fakeCompany{}, &fakeCompany{}
+	b.companies = map[string]string{"company-a": startCompany(t, companyA), "company-b": startCompany(t, companyB), "company-c": startCompany(t, companyB)}
+	b.policy = policy.Policy{
+		"company-a": {"cancel_policy": policy.NeedsApproval, "read_claim": policy.Deny},
+		"company-b": {"cancel_policy": policy.Allow},
+	}
+	_, token := issueFor(t, b, []string{"company-a", "company-b", "company-c"}, allActions)
+
+	tests := []struct {
+		company, action string
+		wantStatus      int
+		wantBody        string
+	}{
+		{"company-a", "cancel_policy", 202, "waiting for approval"},
+		{"company-b", "cancel_policy", 200, ""},
+		{"company-a", "read_claim", 403, "denied by the policy"},
+		{"company-b", "read_claim", 403, "action is not in the policy"},
+		{"company-c", "cancel_policy", 403, "company is not in the policy"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.company+" "+tt.action, func(t *testing.T) {
+			companyA.paths, companyB.paths = nil, nil
+
+			wantAnswer(t, post(b, "/companies/"+tt.company+"/actions/"+tt.action, "Bearer "+token, ""), tt.wantStatus, tt.wantBody)
+
+			wantReached := 0
+			if tt.wantStatus == 200 {
+				wantReached = 1
+			}
+			if got := len(companyA.paths) + len(companyB.paths); got != wantReached {
+				t.Errorf("%d actions reached a company, want %d", got, wantReached)
+			}
+		})
 	}
 }

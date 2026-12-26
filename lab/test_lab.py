@@ -160,11 +160,11 @@ class LabTest(unittest.TestCase):
                 saved.close()
 
     def test_policy_is_saved_with_the_run(self):
-        Handler.policy = {"read_claim": "allow"}
+        Handler.policy = {"company-a": {"read_claim": "allow"}}
         self.addCleanup(setattr, Handler, "policy", {})
-        self.assertEqual(json.loads(self.ask("GET", "/api/policy")[1]), {"read_claim": "allow"})
+        self.assertEqual(json.loads(self.ask("GET", "/api/policy")[1]), {"company-a": {"read_claim": "allow"}})
         self.ask("POST", "/api/runs", REQUEST)
-        self.assertEqual(self.store.all()[0]["policy"], {"read_claim": "allow"})
+        self.assertEqual(self.store.all()[0]["policy"], {"company-a": {"read_claim": "allow"}})
 
     def settle(self, broker, answering="me", record=None, minutes=5):
         """Settle one run in the background, as the worker does. Returns the thread and its result."""

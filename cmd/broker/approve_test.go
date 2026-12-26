@@ -180,9 +180,14 @@ func TestApprovalIsNotEnough(t *testing.T) {
 				t.Fatal(err)
 			}
 		}, "mandate revoked"},
-		"company removed":         {func(_ *testing.T, b *broker, _ string) { b.companies = nil }, "unknown company"},
-		"policy now denies":       {func(_ *testing.T, b *broker, _ string) { b.policy = policy.Policy{"cancel_policy": policy.Deny} }, "denied by the policy"},
-		"action not in policy":    {func(_ *testing.T, b *broker, _ string) { b.policy = nil }, "denied by the policy"},
+		"company removed": {func(_ *testing.T, b *broker, _ string) { b.companies = nil }, "unknown company"},
+		"policy now denies": {func(_ *testing.T, b *broker, _ string) {
+			b.policy = policy.Policy{"company-a": {"cancel_policy": policy.Deny}, "company-b": everything}
+		}, "denied by the policy"},
+		"action not in policy": {func(_ *testing.T, b *broker, _ string) {
+			b.policy = policy.Policy{"company-a": {"read_claim": policy.Allow}, "company-b": everything}
+		}, "denied by the policy"},
+		"company not in policy":   {func(_ *testing.T, b *broker, _ string) { b.policy = policy.Policy{"company-b": everything} }, "denied by the policy"},
 		"the log cannot be saved": {func(t *testing.T, b *broker, _ string) { b.audit = closedLog(t) }, "cannot log the decision"},
 	}
 	for name, tt := range tests {

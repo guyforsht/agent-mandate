@@ -1,5 +1,5 @@
-// Package policy holds the fixed rules that apply to every mandate, and combines them with
-// what one mandate allows. The stricter answer always wins.
+// Package policy holds the fixed rules of each company, and combines them with what one mandate
+// allows. The stricter answer always wins.
 package policy
 
 import (
@@ -41,74 +41,95 @@ type Decision struct {
 	Reason  string
 }
 
-// Policy says for each action what happens when a mandate allows it.
-type Policy map[string]Outcome
+// Rules says for each action of one company what happens when a mandate allows it.
+type Rules map[string]Outcome
 
-// Load reads the policy file, for example {"read_claim": "allow", "cancel_policy": "ask"}.
-// A missing file, an empty one or an unknown word is an error.
+// Policy holds the rules of each company. A company that is not here allows nothing.
+type Policy map[string]Rules
+
+// Load reads the policy file, for example {"company-a": {"read_claim": "allow", "cancel_policy": "ask"}}.
+// A missing file, a company without rules or an unknown word is an error.
 func Load(path string) (Policy, error) {
 	data, err := os.ReadFile(path)
 	if err != nil {
 		return nil, fmt.Errorf("load policy: %w", err)
 	}
-	var rules map[string]string
-	if err := json.Unmarshal(data, &rules); err != nil {
+	var file map[string]map[string]string
+	if err := json.Unmarshal(data, &file); err != nil {
 		return nil, fmt.Errorf("load policy: %w", err)
 	}
-	if err := noRepeats(data); err != nil {
+	if err := noRepeats(json.NewDecoder(bytes.NewReader(data))); err != nil {
 		return nil, fmt.Errorf("load policy: %w", err)
 	}
-	if len(rules) == 0 {
-		return nil, errors.New("load policy: file has no rules")
+	if len(file) == 0 {
+		return nil, errors.New("load policy: file has no companies")
 	}
 	p := Policy{}
-	for action, word := range rules {
-		outcome, ok := words[word]
-		if !ok {
-			return nil, fmt.Errorf("load policy: %q is %q, want allow, ask or deny", action, word)
+	for company, actions := range file {
+		if len(actions) == 0 {
+			return nil, fmt.Errorf("load policy: %q has no rules", company)
 		}
-		p[action] = outcome
+		p[company] = Rules{}
+		for action, word := range actions {
+			outcome, ok := words[word]
+			if !ok {
+				return nil, fmt.Errorf("load policy: %q at %q is %q, want allow, ask or deny", action, company, word)
+			}
+			p[company][action] = outcome
+		}
 	}
 	return p, nil
 }
 
-// noRepeats returns an error if an action is written twice. Go would keep only the last one, so
-// a "deny" that a person sees in the file could have no effect.
-func noRepeats(data []byte) error {
-	decoder := json.NewDecoder(bytes.NewReader(data))
-	if _, err := decoder.Token(); err != nil { // the opening {
+// noRepeats returns an error if a company, or an action of one company, is written twice. Go would
+// keep only the last one, so a "deny" that a person sees in the file could have no effect.
+// It reads one value, and calls itself for an object inside an object.
+func noRepeats(decoder *json.Decoder) error {
+	token, err := decoder.Token()
+	if err != nil || token != json.Delim('{') { // a word has nothing inside
 		return err
 	}
 	seen := map[any]bool{}
 	for decoder.More() {
-		action, err := decoder.Token()
+		name, err := decoder.Token()
 		if err != nil {
 			return err
 		}
-		if _, err := decoder.Token(); err != nil { // its word
+		if seen[name] {
+			return fmt.Errorf("%q is written twice", name)
+		}
+		seen[name] = true
+		if err := noRepeats(decoder); err != nil {
 			return err
 		}
-		if seen[action] {
-			return fmt.Errorf("%q is written twice", action)
-		}
-		seen[action] = true
 	}
-	return nil
+	_, err = decoder.Token() // the closing }
+	return err
 }
 
-// Decide combines the answer of the mandate with the rule for this action. The policy can
-// only make an answer stricter: it never allows what the mandate does not.
-func (p Policy) Decide(fromMandate mandate.Decision, action string) Decision {
+// Rule is what this company decided about this action. A company or an action that is not in the
+// policy is a no.
+func (p Policy) Rule(company, action string) Outcome {
+	return p[company][action]
+}
+
+// Decide combines the answer of the mandate with the rule of this company for this action. The
+// policy can only make an answer stricter: it never allows what the mandate does not.
+func (p Policy) Decide(fromMandate mandate.Decision, company, action string) Decision {
 	if !fromMandate.Allowed {
 		return Decision{Reason: fromMandate.Reason}
 	}
-	rule, known := p[action]
-	switch {
-	case !known:
+	rules, known := p[company]
+	if !known {
+		return Decision{Reason: "company is not in the policy"}
+	}
+	if _, known := rules[action]; !known {
 		return Decision{Reason: "action is not in the policy"}
-	case rule == Allow:
+	}
+	switch p.Rule(company, action) {
+	case Allow:
 		return Decision{Allow, fromMandate.Reason}
-	case rule == NeedsApproval:
+	case NeedsApproval:
 		return Decision{NeedsApproval, "needs approval"}
 	default:
 		return Decision{Reason: "denied by the policy"}

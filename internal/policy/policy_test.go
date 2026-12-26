@@ -3,13 +3,17 @@ package policy
 import (
 	"os"
 	"path/filepath"
+	"reflect"
 	"testing"
 
 	"agent-mandate/internal/mandate"
 )
 
 func TestDecide(t *testing.T) {
-	p := Policy{"read": Allow, "cancel": NeedsApproval, "delete": Deny}
+	p := Policy{
+		"a": {"read": Allow, "cancel": NeedsApproval, "delete": Deny},
+		"b": {"read": NeedsApproval, "cancel": Allow},
+	}
 	yes := mandate.Decision{Allowed: true, Reason: "allowed"}
 	no := mandate.Decision{Reason: "action not allowed"}
 
@@ -17,21 +21,27 @@ func TestDecide(t *testing.T) {
 		name        string
 		policy      Policy
 		fromMandate mandate.Decision
+		company     string
 		action      string
 		want        Decision
 	}{
-		{"both allow", p, yes, "read", Decision{Allow, "allowed"}},
-		{"policy asks", p, yes, "cancel", Decision{NeedsApproval, "needs approval"}},
-		{"policy denies", p, yes, "delete", Decision{Deny, "denied by the policy"}},
-		{"policy does not know the action", p, yes, "other", Decision{Deny, "action is not in the policy"}},
-		{"no policy", nil, yes, "read", Decision{Deny, "action is not in the policy"}},
-		{"mandate denies, policy allows", p, no, "read", Decision{Deny, "action not allowed"}},
-		{"mandate denies, policy asks: the person is not bothered", p, no, "cancel", Decision{Deny, "action not allowed"}},
-		{"empty mandate decision", p, mandate.Decision{}, "read", Decision{}},
+		{"both allow", p, yes, "a", "read", Decision{Allow, "allowed"}},
+		{"policy asks", p, yes, "a", "cancel", Decision{NeedsApproval, "needs approval"}},
+		{"policy denies", p, yes, "a", "delete", Decision{Deny, "denied by the policy"}},
+		{"policy does not know the action", p, yes, "a", "other", Decision{Deny, "action is not in the policy"}},
+		{"another company asks where the first allows", p, yes, "b", "read", Decision{NeedsApproval, "needs approval"}},
+		{"another company allows where the first asks", p, yes, "b", "cancel", Decision{Allow, "allowed"}},
+		{"a rule of another company does not count", p, yes, "b", "delete", Decision{Deny, "action is not in the policy"}},
+		{"policy does not know the company", p, yes, "c", "read", Decision{Deny, "company is not in the policy"}},
+		{"different letter case", p, yes, "A", "read", Decision{Deny, "company is not in the policy"}},
+		{"no policy", nil, yes, "a", "read", Decision{Deny, "company is not in the policy"}},
+		{"mandate denies, policy allows", p, no, "a", "read", Decision{Deny, "action not allowed"}},
+		{"mandate denies, policy asks: the person is not bothered", p, no, "a", "cancel", Decision{Deny, "action not allowed"}},
+		{"empty mandate decision", p, mandate.Decision{}, "a", "read", Decision{}},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			if got := tt.policy.Decide(tt.fromMandate, tt.action); got != tt.want {
+			if got := tt.policy.Decide(tt.fromMandate, tt.company, tt.action); got != tt.want {
 				t.Errorf("got %+v, want %+v", got, tt.want)
 			}
 		})
@@ -53,21 +63,27 @@ func TestLoad(t *testing.T) {
 		}
 		return path
 	}
-	p, err := Load(write(`{"read": "allow", "cancel": "ask", "delete": "deny"}`))
-	if err != nil || len(p) != 3 || p["read"] != Allow || p["cancel"] != NeedsApproval || p["delete"] != Deny {
-		t.Errorf("got %v, %v", p, err)
+	p, err := Load(write(`{"a": {"read": "allow", "cancel": "ask"}, "b": {"read": "deny"}}`))
+	want := Policy{"a": {"read": Allow, "cancel": NeedsApproval}, "b": {"read": Deny}}
+	if err != nil || !reflect.DeepEqual(p, want) {
+		t.Errorf("got %v, %v, want %v", p, err, want)
 	}
 
 	bad := map[string]string{
-		"missing file": filepath.Join(t.TempDir(), "missing.json"),
-		"empty file":   write(""),
-		"no rules":     write(`{}`),
-		"null":         write(`null`),
-		"not JSON":     write(`read: allow`),
-		"twice":        write(`{"read": "deny", "read": "allow"}`),
-		"unknown word": write(`{"read": "yes"}`),
-		"empty word":   write(`{"read": ""}`),
-		"wrong case":   write(`{"read": "Allow"}`),
+		"missing file":              filepath.Join(t.TempDir(), "missing.json"),
+		"empty file":                write(""),
+		"no companies":              write(`{}`),
+		"null":                      write(`null`),
+		"not JSON":                  write(`read: allow`),
+		"company without rules":     write(`{"a": {"read": "allow"}, "b": {}}`),
+		"company is null":           write(`{"a": {"read": "allow"}, "b": null}`),
+		"old file, with no company": write(`{"read": "allow", "cancel": "ask"}`),
+		"action twice":              write(`{"a": {"read": "deny", "read": "allow"}}`),
+		"company twice":             write(`{"a": {"read": "deny"}, "b": {"read": "ask"}, "a": {"read": "allow"}}`),
+		"twice in the last one":     write(`{"a": {"read": "deny"}, "b": {"read": "deny", "read": "allow"}}`),
+		"unknown word":              write(`{"a": {"read": "yes"}}`),
+		"empty word":                write(`{"a": {"read": ""}}`),
+		"wrong case":                write(`{"a": {"read": "Allow"}}`),
 	}
 	for name, path := range bad {
 		t.Run(name, func(t *testing.T) {
@@ -84,13 +100,8 @@ func TestProjectPolicy(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	want := Policy{"read_claim": Allow, "update_address": NeedsApproval, "cancel_policy": NeedsApproval}
-	if len(p) != len(want) {
+	rules := Rules{"read_claim": Allow, "update_address": NeedsApproval, "cancel_policy": NeedsApproval}
+	if want := (Policy{"company-a": rules, "company-b": rules}); !reflect.DeepEqual(p, want) {
 		t.Errorf("got %v, want %v", p, want)
-	}
-	for action, rule := range want {
-		if p[action] != rule {
-			t.Errorf("%s: %v, want %v", action, p[action], rule)
-		}
 	}
 }

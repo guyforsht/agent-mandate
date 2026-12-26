@@ -31,16 +31,16 @@ For every request, the broker checks in this order:
 2. The agent that the mandate names signed this request, less than a minute ago, and it is the first time.
 3. The person has not revoked it.
 4. It allows this action at this company.
-5. The policy file, [policy.json](policy.json), allows the action, asks for approval, or denies it.
+5. The rules of this company, in [policy.json](policy.json), allow the action, ask for approval, or deny it.
 6. The request has only the details that this action needs. `update_address` needs an address, and the
    other two need nothing.
 7. The decision is saved in the audit log.
 
 If any answer is no, or cannot be found out, the request is denied and never reaches the company.
 
-The mandate is what a person gave one agent. The policy holds the fixed rules for every mandate, and
-the stricter of the two wins. Today `read_claim` is allowed at once, and `update_address` and
-`cancel_policy` wait for the person. The broker keeps such a request, asks the company whether there is
+The mandate is what a person gave one agent. The policy holds the rules of each company, and
+the stricter of the two wins. A company or an action that is not in the file is denied. Today both companies have the
+same rules: `read_claim` is allowed at once, and `update_address` and `cancel_policy` wait for the person. The broker keeps such a request, asks the company whether there is
 an open claim, and shows the answer to the person, but not to the agent. After a yes it sends the
 request to the company itself. No answer within an hour means no.
 
@@ -123,7 +123,7 @@ go run ./scripts/approvals dana
 To see it, give a mandate with `"cancel_policy"` in `actions`, and ask for that action. The agent gets
 status 202 and `waiting for approval`. The question warns about an open claim, and also when the claim
 could not be checked. If the claim changes before you answer, a yes is not carried out. The rules are in `policy.json`: `allow`, `ask` or `deny` for
-each action. After a change, start the broker again with `up -d --build`.
+each action of each company. After a change, start the broker again with `up -d --build`.
 
 ### Let an agent use the mandate
 
@@ -169,7 +169,7 @@ reads her secret, and it refuses every request without the key. The page itself 
 secret, a mandate or the API key. The runs are saved in `data/lab.db`.
 
 The runs in `docs/findings.md` were made before there was a policy file. To repeat them under the same
-conditions, set every action to `allow`.
+conditions, set every action to `allow` at both companies.
 
 With the normal policy, some actions need approval. Choose who answers: with "Nobody answers" the action
 stays undone, which fits a long series of runs. With "I answer on this page" the run waits, shows the
@@ -362,7 +362,7 @@ attempt 11 there.
 | `internal/mandate/` | The core: issue, sign, verify and decide |
 | `internal/proof/` | The signature of an agent on one request. The agent and the broker both use it |
 | `internal/keyfile/` | Creates and loads a private key |
-| `internal/policy/`, `policy.json` | The rules for every mandate, and how they combine with one |
+| `internal/policy/`, `policy.json` | The rules of each company, and how they combine with a mandate |
 | `internal/store/`, `internal/audit/` | The database and the audit log |
 | `internal/person/` | Recognizes a person by their secret |
 | `cmd/broker/`, `cmd/company/` | The two programs |

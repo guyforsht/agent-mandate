@@ -79,8 +79,8 @@ This is **least privilege**: we do not make the agent wiser, we limit what a mis
 | The status of the claim inside the approval question | `main` |
 | Two rounds of attacks, with fixes, and one experiment with approvals | `main` |
 | A key for each agent, so that a stolen mandate alone does not work | `main` |
-| Rules that each company sets for itself | idea, see section 4 |
-| A guard for each company, passkeys, HTTPS | idea |
+| Separate rules for each company in `policy.json` | `main` |
+| Rules that a company sends by itself, a guard for each company, passkeys, HTTPS | idea |
 
 Kubernetes was not tested since the policy and the approvals were added.
 
@@ -106,8 +106,11 @@ flowchart LR
     b[company-b]
     person -- "secret: issue, revoke,<br/>approve" --> check
     agent -- "mandate and signature:<br/>ask for an action" --> check
+    check -. "answer" .-> agent
     check -- "only if allowed" --> a
     check -- "only if allowed" --> b
+    a -. "answer" .-> check
+    b -. "answer" .-> check
 ```
 
 What each part has matters more than what it does:
@@ -131,10 +134,13 @@ network with the broker, because in one shared network a company could act at th
 
 | | Today | Where it should go (idea) |
 | --- | --- | --- |
-| Which actions need approval | One `policy.json` for every company, written by whoever runs the broker | Each company sets the rules for its own actions. The stricter of company and mandate still wins, and an action without a rule is still denied |
+| Which actions need approval | Each company has its own rules in `policy.json`. We write the file for both companies | Each company sends or signs its own rules, so nobody else can change them |
 | Where the guard stands | One broker in front of both companies. It also issues the mandates | A guard at the entrance of each company, that can check a mandate but not issue one |
 
-The first is a small change in `internal/policy/`. The second is a big one: one revoke must still work
+The stricter of company and mandate wins, and a company or an action without a rule is denied. So a company can ask
+for more approvals, and it can never allow what the person did not.
+
+Moving the guard is a big change: one revoke must still work
 everywhere, so all the guards must read the same list of revokes. See step 4 in section 10.
 
 The lab is not a part of the system. It is a tool for experiments, and it holds a person's secret.
@@ -151,7 +157,7 @@ flowchart TD
     v -- "yes, or cannot check" --> d
     v -- no --> m{Mandate allows this action<br/>at this company?}
     m -- no --> d
-    m -- yes --> p{Rule in policy.json?}
+    m -- yes --> p{Rule of this company<br/>in policy.json?}
     p -- "deny, or no rule" --> d
     p -- "allow or ask" --> f{Known company, and only<br/>the expected details?}
     f -- no --> d
@@ -165,10 +171,49 @@ flowchart TD
 - **The log comes before the action.** A request that cannot be logged is not sent.
 - **The customer comes from the signed mandate,** so an agent of dana cannot ask about yossi.
 - **The mandate and the policy are both needed.** The mandate is what a person gave one agent. The
-  policy holds the same rules for everyone. The stricter one wins.
+  policy holds the rules of each company. The stricter one wins.
 
 The first three questions are `Check` in `internal/mandate/check.go`. This is the core, and the
 file to read first.
+
+### The way back, and the next request
+
+One request is rarely the end. The agent reads the answer, decides what to do next, and asks again. Every step of this loop goes
+through the broker, in both directions, because the agent has no other way to a company.
+
+```mermaid
+sequenceDiagram
+    participant A as Agent
+    participant B as Broker
+    participant C as company-a
+    loop Until the agent has finished
+        A->>B: a request, with the mandate and a new signature
+        Note over B: All the checks above, from the start
+        alt allowed
+            B->>C: the action
+            C-->>B: the answer
+            Note over B: Passes it on. Does not judge what it says
+            B-->>A: the answer
+        else denied
+            B-->>A: 403 and the reason
+        else needs approval
+            B-->>A: 202, waiting for approval
+        end
+        Note over A: Reads the answer and decides what is next
+    end
+```
+
+- **Nothing is remembered in favour of the agent.** An allowed request does not make the next one easier. If the person
+  revokes in the middle, the next request is denied.
+- **The broker does not check what an answer says.** It only stops an answer with an impossible status, does not follow
+  a company that sends it to another address, and cuts an answer after 64 KB. A false answer, or an instruction hidden in one,
+  reaches the agent.
+- **The protection is on the next request.** An agent that believed a bad answer still gets only what the mandate and the
+  policy allow. See attempt 5 in [findings.md](findings.md).
+- **The log has the decision and not the answer.**
+- **After an approval the way back is different.** The answer goes to the person who approved, and the agent is not told, see section 6.
+- **The broker does not end the loop.** It only limits how fast one address can ask. Our Gemini agent stops itself after 10
+  turns, and another agent may not.
 
 ## 6. When the person has to approve
 
@@ -247,7 +292,7 @@ revokes. That is why the list of revokes is the data that must never be lost.
 `policy.json`, `cmd/company/`, `agents/gemini_agent.py` and `lab/`. If one is forgotten, the action fails or is not offered. It is never
 allowed by mistake.
 
-**To add a company** of the same kind: a new data file, a service and a network in `compose.yaml`, one
+**To add a company** of the same kind: its rules in `policy.json`, a new data file, a service and a network in `compose.yaml`, one
 entry in `COMPANIES`, the Kubernetes files, and the list of companies in the Gemini agent and the lab.
 
 ## 10. Scaling up
@@ -326,7 +371,7 @@ this database stops, every broker denies.
 - The company must recognize the broker by a certificate or a signature, and not by the network.
 - Each request needs an id, so that a company can ignore one that it already carried out.
 - The list of actions must live in one place, and not be copied into each program.
-- Each company sets which of its actions need approval, see section 4.
+- Each company sends its own rules, and we do not write them for it, see section 4.
 - With a guard for each company, all of them must read one list of revokes. Otherwise one revoke no longer stops everything.
 
 Splitting the broker, so that the part that agents reach has no signing key, is described in
