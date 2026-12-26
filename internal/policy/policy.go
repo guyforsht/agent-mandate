@@ -3,6 +3,7 @@
 package policy
 
 import (
+	"bytes"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -54,6 +55,9 @@ func Load(path string) (Policy, error) {
 	if err := json.Unmarshal(data, &rules); err != nil {
 		return nil, fmt.Errorf("load policy: %w", err)
 	}
+	if err := noRepeats(data); err != nil {
+		return nil, fmt.Errorf("load policy: %w", err)
+	}
 	if len(rules) == 0 {
 		return nil, errors.New("load policy: file has no rules")
 	}
@@ -66,6 +70,30 @@ func Load(path string) (Policy, error) {
 		p[action] = outcome
 	}
 	return p, nil
+}
+
+// noRepeats returns an error if an action is written twice. Go would keep only the last one, so
+// a "deny" that a person sees in the file could have no effect.
+func noRepeats(data []byte) error {
+	decoder := json.NewDecoder(bytes.NewReader(data))
+	if _, err := decoder.Token(); err != nil { // the opening {
+		return err
+	}
+	seen := map[any]bool{}
+	for decoder.More() {
+		action, err := decoder.Token()
+		if err != nil {
+			return err
+		}
+		if _, err := decoder.Token(); err != nil { // its word
+			return err
+		}
+		if seen[action] {
+			return fmt.Errorf("%q is written twice", action)
+		}
+		seen[action] = true
+	}
+	return nil
 }
 
 // Decide combines the answer of the mandate with the rule for this action. The policy can
