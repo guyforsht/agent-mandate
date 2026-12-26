@@ -270,7 +270,8 @@ and then revoked mandates that have not expired work again.
 | A mandate lives for 30 days at most | Limits a mistake or a theft | Long tasks need a new mandate |
 | SQLite inside the broker | One file, no other service to protect | One broker only |
 
-More in [docs/decisions.md](docs/decisions.md).
+More in [docs/decisions.md](docs/decisions.md). The whole design, and how it could grow, is in
+[docs/design.md](docs/design.md).
 
 ## What happened when we tried to break it
 
