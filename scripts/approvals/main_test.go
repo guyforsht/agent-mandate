@@ -1,0 +1,141 @@
+package main
+
+import (
+	"bytes"
+	"encoding/json"
+	"errors"
+	"net/http"
+	"net/http/httptest"
+	"slices"
+	"strings"
+	"testing"
+	"time"
+)
+
+// fakeBroker holds a list of requests and remembers the answers.
+type fakeBroker struct {
+	waiting []request
+	answers []string
+	status  int
+}
+
+func (f *fakeBroker) ServeHTTP(w http.ResponseWriter, r *http.Request) {
+	if r.Header.Get("Authorization") != "Bearer the-secret" {
+		w.WriteHeader(http.StatusUnauthorized)
+		return
+	}
+	if r.Method == http.MethodGet {
+		json.NewEncoder(w).Encode(f.waiting)
+		return
+	}
+	f.answers = append(f.answers, r.URL.Path)
+	f.waiting = f.waiting[1:]
+	w.WriteHeader(f.status)
+	w.Write([]byte(`{"policy":"cancelled"}`))
+}
+
+func newSession(t *testing.T, f *fakeBroker) (*session, *bytes.Buffer, *[]string, chan string) {
+	t.Helper()
+	server := httptest.NewServer(f)
+	t.Cleanup(server.Close)
+	out, notified, lines := &bytes.Buffer{}, &[]string{}, make(chan string, 10)
+	return &session{
+		client: &client{server.URL, "the-secret", server.Client()}, out: out, lines: lines,
+		notify: func(text string) { *notified = append(*notified, text) }, seen: map[string]bool{},
+	}, out, notified, lines
+}
+
+func cancel(id string) request {
+	return request{ID: id, Agent: "agent-1", Company: "company-a", Action: "cancel_policy", ExpiresAt: time.Now().Add(time.Hour)}
+}
+
+func refresh(t *testing.T, s *session) {
+	t.Helper()
+	if err := s.refresh(); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestQuestionsAndAnswers(t *testing.T) {
+	f := &fakeBroker{waiting: []request{cancel("one"), cancel("two")}, status: 200}
+	s, out, notified, lines := newSession(t, f)
+
+	lines <- "yes" // typed before anything was asked
+	refresh(t, s)
+	refresh(t, s)
+	if len(lines) != 0 || len(f.answers) != 0 {
+		t.Fatal("something typed before the question was used as an answer")
+	}
+	if want := "agent-1 wants cancel_policy at company-a"; !slices.Equal(*notified, []string{want, want}) {
+		t.Errorf("notified %q, want each request once", *notified)
+	}
+	if strings.Count(out.String(), "asks for your approval") != 1 {
+		t.Errorf("want one question at a time:\n%s", out)
+	}
+
+	for _, unclear := range []string{"", "y", "ok", "yes please"} {
+		s.typed(unclear)
+	}
+	if len(f.answers) != 0 {
+		t.Fatalf("an unclear answer was sent: %v", f.answers)
+	}
+	s.typed(" YES ")
+	s.typed("yes") // the next question is not on the screen yet
+	refresh(t, s)
+	s.typed("no")
+	if want := []string{"/approvals/one/approve", "/approvals/two/refuse"}; !slices.Equal(f.answers, want) {
+		t.Errorf("answers = %v, want %v", f.answers, want)
+	}
+}
+
+func TestRequestThatStoppedWaiting(t *testing.T) {
+	f := &fakeBroker{waiting: []request{cancel("one")}, status: 200}
+	s, out, _, _ := newSession(t, f)
+	refresh(t, s)
+	f.waiting = []request{cancel("two")}
+	refresh(t, s)
+	if !strings.Contains(out.String(), "no longer waits") || s.current.ID != "two" {
+		t.Errorf("the old question is still on the screen:\n%s", out)
+	}
+}
+
+func TestResultThatIsNotDone(t *testing.T) {
+	f := &fakeBroker{waiting: []request{cancel("one")}, status: 403}
+	s, out, _, _ := newSession(t, f)
+	refresh(t, s)
+	s.typed("yes")
+	if !strings.Contains(out.String(), "NOT DONE (403)") {
+		t.Errorf("the person is not told:\n%s", out)
+	}
+}
+
+func TestWrongSecretStops(t *testing.T) {
+	s, _, _, _ := newSession(t, &fakeBroker{})
+	s.client.secret = "other"
+	if err := s.run(time.Millisecond); !errors.Is(err, errSecret) {
+		t.Errorf("error = %v, want errSecret", err)
+	}
+}
+
+func TestBrokerIsDown(t *testing.T) {
+	s, out, _, _ := newSession(t, &fakeBroker{})
+	s.client.broker = "http://127.0.0.1:1"
+	refresh(t, s)
+	refresh(t, s)
+	if strings.Count(out.String(), "trying again") != 1 {
+		t.Errorf("want one message:\n%s", out)
+	}
+}
+
+func TestPrintable(t *testing.T) {
+	for text, want := range map[string]string{
+		`{"address":"רחוב חדש 5"}`: `{"address":"רחוב חדש 5"}`,
+		"a\x1b[2Jb":                `a\u001b[2Jb`,
+		"a\nb\rc":                  `a\u000ab\u000dc`,
+		"a\u202eb":                 `a\u202eb`,
+	} {
+		if got := printable(text); got != want {
+			t.Errorf("printable(%q) = %q, want %q", text, got, want)
+		}
+	}
+}
