@@ -1,0 +1,43 @@
+name: tests
+
+# The same checks as in CLAUDE.md, except scripts/demo.sh, which needs Docker and takes longer.
+# There is no secret here, and the tests use a fake model.
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+# A newer push stops the older run of the same branch, to save minutes.
+concurrency:
+  group: tests-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  tests:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      # Actions are pinned to a commit, because a tag can be moved to other code.
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.mod
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.14"
+
+      - name: Go formatting
+        run: |
+          files=$(gofmt -l .)
+          echo "$files"
+          test -z "$files"
+      - run: go vet ./...
+      - run: go test ./...
+      - run: python3 -m unittest discover agents
+      - run: python3 -m unittest discover lab
+      - run: python3 -m unittest discover experiments
