@@ -12,8 +12,7 @@ This is a map, not a copy of the other documents:
 | What happened when we attacked it? | [findings.md](findings.md) |
 | What would a real product need? | [scaling.md](scaling.md) |
 
-**Not everything here is on `main`.** A label such as **(PR 3)** means that the code is written and
-tested, but waits in that pull request. **(idea)** means that no code exists. No label means `main`.
+Everything here is on `main`, except what is marked as an **idea**. An idea has no code.
 
 ## 1. The problem
 
@@ -41,7 +40,7 @@ Every request ends in one of three ways:
 | Outcome | What happens |
 | --- | --- |
 | allow | The broker sends the request to the company |
-| needs approval **(PR 3)** | The broker keeps the request and asks the person |
+| needs approval | The broker keeps the request and asks the person |
 | deny | Nothing is sent |
 
 ## 3. Where we are
@@ -51,16 +50,18 @@ Every request ends in one of three ways:
 | Issue, sign, check and revoke a mandate | `main` |
 | Two companies, SQLite, Docker Compose, Kubernetes with network rules | `main` |
 | A scripted agent, a Gemini agent and the lab | `main` |
-| Seven attempts to break it | `main` |
-| `policy.json`, and approval by the person | PR 3 |
-| The status of the claim inside the approval question | PR 4 |
-| Nine fixes from a second round of attacks | PR 5 |
+| `policy.json`, and approval by the person | `main` |
+| The status of the claim inside the approval question | `main` |
+| Two rounds of attacks, with fixes, and one experiment with approvals | `main` |
 | Passkeys, HTTPS, a key for each agent, more than one broker | idea |
 
-The pull requests are built on each other, so they must be merged in the order 3, 4, 5.
-Kubernetes was not tested with the code of these three.
+Kubernetes was not tested since the policy and the approvals were added.
 
-**After a merge, update this table and remove the matching labels in this file.**
+The last experiment repeated the request from section 1, now with approvals. In 20 runs no policy was cancelled.
+In 10 of them the agent did not look at the claim, and only the question from the broker showed it. See
+attempt 9 in [findings.md](findings.md).
+
+**When the state changes, update this table.**
 
 ## 4. The parts
 
@@ -69,13 +70,13 @@ flowchart LR
     person([Person])
     agent([AI agent])
     subgraph broker [Broker: the only place that decides]
-        check[Check the mandate<br/>and the policy, PR 3]
-        db[(SQLite:<br/>revokes, log,<br/>approvals, PR 3)]
+        check[Check the mandate<br/>and the policy]
+        db[(SQLite:<br/>revokes,<br/>approvals, log)]
         check --- db
     end
     a[company-a]
     b[company-b]
-    person -- "secret: issue, revoke,<br/>approve (PR 3)" --> check
+    person -- "secret: issue, revoke,<br/>approve" --> check
     agent -- "mandate: ask for an action" --> check
     check -- "only if allowed" --> a
     check -- "only if allowed" --> b
@@ -95,8 +96,8 @@ The broker does not trust the agent, and does not use its code. An agent in any 
 checks, and an agent that lies gets them too.
 
 **The network is part of the design.** The companies do not check mandates. They do whatever they are asked
-by anyone who can reach them, so only the broker may reach them. On `main` both companies share one
-Docker network, and one of them could act at the other. In PR 5 each has its own network with the broker.
+by anyone who can reach them, so only the broker may reach them. Each company also has its own
+network with the broker, because in one shared network a company could act at the other one.
 
 The lab is not a part of the system. It is a tool for experiments, and it holds a person's secret.
 
@@ -110,12 +111,12 @@ flowchart TD
     v -- "yes, or cannot check" --> d
     v -- no --> m{Mandate allows this action<br/>at this company?}
     m -- no --> d
-    m -- yes --> p{Rule in policy.json<br/>PR 3}
+    m -- yes --> p{Rule in policy.json?}
     p -- "deny, or no rule" --> d
-    p -- "allow or ask" --> f{Known company, and only<br/>the expected details? PR 5}
+    p -- "allow or ask" --> f{Known company, and only<br/>the expected details?}
     f -- no --> d
     f -- "yes, rule is allow" --> l{Saved in the log?}
-    f -- "yes, rule is ask" --> q[Ask the person<br/>PR 3]
+    f -- "yes, rule is ask" --> q[Ask the person]
     l -- no --> d
     l -- yes --> c[Send to the company]
 ```
@@ -123,13 +124,13 @@ flowchart TD
 - **Every question that has no answer is a no.** If the database is down, everything is denied.
 - **The log comes before the action.** A request that cannot be logged is not sent.
 - **The customer comes from the signed mandate,** so an agent of dana cannot ask about yossi.
-- **The mandate and the policy are both needed (PR 3).** The mandate is what a person gave one agent. The
+- **The mandate and the policy are both needed.** The mandate is what a person gave one agent. The
   policy holds the same rules for everyone. The stricter one wins.
 
 The first three questions are `Check` in `internal/mandate/check.go`. This is the core, and the
 file to read first.
 
-## 6. When the person has to approve (PR 3 and PR 4)
+## 6. When the person has to approve
 
 ```mermaid
 sequenceDiagram
@@ -138,13 +139,13 @@ sequenceDiagram
     participant P as Person
     participant C as company-a
     A->>B: cancel_policy, with the mandate
-    B->>C: what is the status of the claim? (PR 4)
+    B->>C: what is the status of the claim?
     C-->>B: in review
     B-->>A: 202, waiting for approval
     P->>B: what is waiting for me?
     B-->>P: cancel_policy at company-a, claim: in review
     P->>B: yes
-    B->>C: has the claim changed? (PR 4)
+    B->>C: has the claim changed?
     C-->>B: in review
     Note over B: Checks again: revoke, time, policy, claim
     B->>C: cancel_policy
@@ -155,7 +156,7 @@ sequenceDiagram
 - **The broker asks, not the agent.** A tricked agent could describe the request wrongly.
 - **What the person saw is what is sent.** The broker saves the request and sends that copy, at most once.
 - **The agent cannot approve,** because approving needs the person's secret.
-- **An agent cannot win by asking again.** No answer in an hour is a no. In PR 5, a mandate can have 5
+- **An agent cannot win by asking again.** No answer in an hour is a no. A mandate can have 5
   requests that wait or were refused.
 - **The agent is not told how it ended.** This is a known gap.
 
@@ -166,9 +167,9 @@ sequenceDiagram
 | Signing key | `keys/signing.key` | The broker does not start. With a new key, every old mandate stops working |
 | Hashes of the secrets | `keys/people.json` | The broker does not start. Everyone needs a new secret |
 | Revokes | SQLite | **Revoked mandates work again,** until they expire |
-| Approvals (PR 3) | SQLite | Waiting questions disappear, and nothing is sent |
+| Approvals | SQLite | Waiting questions disappear, and nothing is sent |
 | Audit log | SQLite, and the output of the broker | We do not know what happened |
-| Policy (PR 3) | `policy.json`, inside the image | The broker does not start |
+| Policy | `policy.json`, inside the image | The broker does not start |
 
 The broker does not store the mandates that it gave. It can check one with only the signature and the list of
 revokes. That is why the list of revokes is the data that must never be lost.
@@ -182,9 +183,8 @@ revokes. That is why the list of revokes is the data that must never be lost.
    results are never changed.
 5. guy approves every merge.
 
-**To add an action,** change all of these: `internal/mandate/issue.go`, `cmd/company/`,
-`agents/gemini_agent.py` and `lab/`. After PR 3 also `policy.json`, and after PR 5 also
-`cmd/broker/details.go`. If one is forgotten, the action fails or is not offered. It is never
+**To add an action,** change all of these: `internal/mandate/issue.go`, `cmd/broker/details.go`,
+`policy.json`, `cmd/company/`, `agents/gemini_agent.py` and `lab/`. If one is forgotten, the action fails or is not offered. It is never
 allowed by mistake.
 
 **To add a company** of the same kind: a new data file, a service and a network in `compose.yaml`, one
@@ -197,12 +197,12 @@ Everything in this section is an **idea**, except the measurement.
 ### Do we need it?
 
 Not for load. One broker carried out about **1,100 requests a second**, and one agent address may send only 2 a
-second for a long time (PR 5). That is about 500 agents that never stop.
+second for a long time. That is about 500 agents that never stop.
 
 <details>
 <summary>How this was measured</summary>
 
-2026-12-26, code of PR 5, cloud container with 4 processors. Real HTTP handlers and a SQLite file on disk.
+2026-12-26, code of commit 481e323, cloud container with 4 processors. Real HTTP handlers and a SQLite file on disk.
 The sender, the broker and a fake company that answers at once ran in the same process, without
 the limit for each address and without Docker. `read_claim`, 3 seconds for each case, 3 times.
 
