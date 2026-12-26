@@ -141,7 +141,13 @@ signing key and no personal secret, cannot change its own files, and cannot reac
 
 A local page for experiments: write a request, choose what the mandate allows, run the Gemini
 agent up to 20 times, and label each run. It shows what the mandate allowed next to what the
-person meant.
+person meant. To explore the runs:
+
+- **Tick an experiment** to see what the agent did step by step, and how often. Tick up to four to compare
+  them side by side, with the rules that differ marked.
+- **Click a list of steps** to see only the runs that did them. You can also search, and filter by how the run
+  ended or by label.
+- **"Use again"** copies an experiment to the form, to run it again or to change one thing.
 
 ```bash
 python3 lab/server.py
@@ -153,8 +159,15 @@ reads her secret, and it refuses every request without the key. The page itself 
 secret, a mandate or the API key. The runs are saved in `data/lab.db`.
 
 The runs in `docs/findings.md` were made before there was a policy file. To repeat them under the same
-conditions, set every action to `allow`. With the normal policy, an action that needs approval stays
-undone in the lab, because each run ends by revoking its mandate.
+conditions, set every action to `allow`.
+
+With the normal policy, some actions need approval. Choose who answers: with "Nobody answers" the action
+stays undone, which fits a long series of runs. With "I answer on this page" the run waits, shows the
+question of the broker, and sends your answer. The agent has already stopped by then, so it does not see
+the answer. No answer within 10 minutes from the start of the run means no.
+
+The first start after this change adds three columns to an old `data/lab.db`. The old runs and labels stay the
+same, and a copy of the old file is saved as `data/lab-before-approvals.db`.
 
 ### Stop and test
 
@@ -258,7 +271,8 @@ and then revoked mandates that have not expired work again.
 | A mandate lives for 30 days at most | Limits a mistake or a theft | Long tasks need a new mandate |
 | SQLite inside the broker | One file, no other service to protect | One broker only |
 
-More in [docs/decisions.md](docs/decisions.md).
+More in [docs/decisions.md](docs/decisions.md). The whole design, and how it could grow, is in
+[docs/design.md](docs/design.md).
 
 ## What happened when we tried to break it
 
