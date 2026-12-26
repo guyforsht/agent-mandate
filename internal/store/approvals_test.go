@@ -182,3 +182,22 @@ func TestOldDatabase(t *testing.T) {
 		s.Close()
 	}
 }
+
+// An agent that changes a few letters after each no gets only MaxWaiting questions in an hour.
+func TestRefusedRequestsCount(t *testing.T) {
+	s := openTestStore(t)
+	for i := range MaxWaiting {
+		id := mustAsk(t, s, request(fmt.Sprint(i)))
+		if _, err := s.Answer("dana", id, false, now); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if _, err := s.AskApproval(request("one more"), now); !errors.Is(err, ErrTooManyWaiting) {
+		t.Errorf("error = %v, want ErrTooManyWaiting", err)
+	}
+	later := request("one more")
+	later.ExpiresAt = now.Add(3 * time.Hour)
+	if _, err := s.AskApproval(later, now.Add(2*time.Hour)); err != nil {
+		t.Errorf("two hours later: %v", err)
+	}
+}
