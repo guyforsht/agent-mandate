@@ -1,5 +1,7 @@
 # Sayag: an authorization layer for AI agents
 
+[![tests](https://github.com/guyforsht/agent-mandate/actions/workflows/tests.yml/badge.svg)](https://github.com/guyforsht/agent-mandate/actions/workflows/tests.yml)
+
 If an AI agent has your password, it can do everything that you can. Sayag gives it a **mandate** instead: a signed
 permission for these actions, at these companies, until this date. A broker checks every request against
 it, and one revoke stops the agent at every company.

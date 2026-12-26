@@ -194,6 +194,12 @@ company that does not answer, or that changes its rules in the middle. Price: we
 cannot change its own rules, and the same rule is written once for each company. Today both have the same rules, so
 experiments can still be compared.
 
+## The tests run on GitHub for every pull request
+
+GitHub Actions runs the Go and Python tests, so a broken change is seen before a merge. It has no secret, may only read the
+code, and its actions are pinned to a commit. Price: it uses the free monthly allowance of a private repository, and the
+pinned versions have to be updated by hand. `scripts/demo.sh` is still run by hand, because it needs Docker and takes longer.
+
 ## A mandate holds the actions of each company, and the rule at the time of signing
 
 A mandate had one list of companies and one list of actions, so every action counted at every company. And when a
