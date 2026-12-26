@@ -207,10 +207,10 @@ too. This is what we tried, with our own scripts. We never ran a real attack too
 
 | The attacker | What happens | Tested in |
 | --- | --- | --- |
-| Forges a mandate, or changes one | Denied. The signature does not fit | Attempts 1 and 8 |
-| Adds an action to a real mandate | Denied, for the same reason | Attempt 1 |
-| Asks for an action that is not in the mandate | Denied. The company does not get the request | Attempt 2 |
-| Goes to the company without the guard | No connection from the agent's network. This is only as good as the network rules | Attempts 3 and 8 |
+| Forges a mandate, or changes one | Denied. The signature does not fit | Attempts 1, 8 and 14 |
+| Adds an action to a real mandate | Denied, for the same reason. Also when the attacker has the agent's key | Attempts 1 and 14 |
+| Asks for an action that is not in the mandate | Denied. The company does not get the request | Attempts 2 and 14 |
+| Goes to the company without the guard | No connection from the agent's network. This is only as good as the network rules | Attempts 3, 8 and 14 |
 | Steals the mandate | Denied. The thief cannot sign for the agent | Attempt 11 |
 | Uses a mandate after a revoke | Denied | Attempts 6 and 8 |
 | **Controls the real agent, with its key** | **Works.** The guard cannot tell. The damage is limited to the actions, companies and time in the mandate, and sensitive actions still wait for the person | Attempt 11 |

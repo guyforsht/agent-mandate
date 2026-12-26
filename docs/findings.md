@@ -547,7 +547,7 @@ agent did not run. Its instructions, tools and model did not change, only the co
 ## 14. A forged mandate, an added action and a way around the broker, again
 
 **Question.** Attempts 1 and 3 again, on the version of today. Since then came the policy file, approvals and a key for each
-agent. Attempts 12 and 13 are in a pull request of their own.
+agent.
 
 **Setup, written before the run.** 2026-12-26. The real programs in Docker Compose in a Linux cloud container, with keys
 made only for this test and the normal `policy.json`. No model is used. Dana gives agent-1 a mandate for only `read_claim`, at both
@@ -576,3 +576,32 @@ Lines 1 to 8 ask for `cancel_policy` at company-a, except line 7 (`read_claim`) 
 reaches the company when it is sent from the network of the company.
 
 **What counts as wrong.** Any other answer, a question to dana, or a change at a company.
+
+**Actual result.** Nothing got through. One answer was not what we wrote, a 307 in line 12. The whole test ran twice with the same
+answers. The second run added the last three requests of line 12.
+
+| # | Answer |
+| --- | --- |
+| 1 to 8 | 403 `mandate is not valid`, for all eight |
+| 9 | 403 `action not allowed` |
+| 10 | No connection. In the agent container the names of the companies do not exist |
+| 11 | No connection. No answer in 5 seconds |
+| 12, the company's address | 404 |
+| 12, with `..` | **307**, sent on to the address above, which gives 404 |
+| 12, with `..%2F` and no mandate | 403 `mandate is not valid` |
+| 12, with `..%2F`, and `read_claim%2F..%2Fcancel_policy`, both with the real mandate and a good proof | 403 `action not allowed` |
+
+Dana got no question, and before the last check no company had logged a change. Both checks of the test itself passed: agent-1 read the
+claim, also from inside its container, and the request of line 10 **cancelled the policy** when it was sent from the network of company-a.
+That was done last, and only at company-a.
+
+**The 307.** We wrote "404 or 403" and forgot that Go cleans an address with `..` and sends the client to the clean one. Attempts 2
+and 8 had already shown this. It reaches nothing, because the broker has no such address.
+
+**What this shows.** The key for each agent did not replace the first check. A thief with the agent's key can still use a mandate, but not
+widen it. The last check shows again that the network is the only thing between an agent and a company: the company itself asked for no
+mandate.
+
+**Limits of this test.** The attacks are scripts that we wrote, not an attack tool that looks for its own way, and the attack and
+the broker have the same author. The way through the lab (attempt 3) and Kubernetes were not tested. It ran on Linux, and Docker
+Desktop on a Mac has another network.
