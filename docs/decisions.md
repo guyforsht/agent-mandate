@@ -99,3 +99,19 @@ away has to ask the agent to try again.
 It is free and sends nothing to another company. Price: nobody is told when the computer is off. A
 phone notification can be added later without changing the broker's rules, because the program only uses
 `GET /approvals` and the two answers.
+
+## The broker asks the company about an open claim before it asks the person
+
+In experiment 7 the harm came from not looking: the agent cancelled a policy while a claim was open. So
+the code of the broker now reads the claim, for every action that needs approval, and the person sees it.
+
+- **The company is not trusted.** Its answer is compared with three known words. Any other text is shown
+  as "unknown", so nobody can write to the person through a claim. Price: a new status needs a code change.
+- **The agent is not told,** because its mandate may not allow reading claims. Its answer is the same
+  for every claim.
+- **If the claim cannot be read, the person is told so and decides.** We did not deny in this case, because
+  the person knows that something is missing, and a company with a fault would block everything.
+- **The claim is read again after a yes.** If it is not what the person saw, nothing is sent, and the agent
+  has to ask again. Price: one more request to the company, and sometimes one more question.
+- **The company has a new address for this,** `GET /customers/{customer}/facts`. It is not an action, so an
+  agent cannot reach it through the broker, and a read by the broker cannot be confused with one by an agent.

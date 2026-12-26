@@ -37,8 +37,9 @@ If any answer is no, or cannot be found out, the request is denied and never rea
 
 The mandate is what a person gave one agent. The policy holds the fixed rules for every mandate, and
 the stricter of the two wins. Today `read_claim` is allowed at once, and `update_address` and
-`cancel_policy` wait for the person. The broker keeps such a request, and sends it to the company
-itself after the person says yes. No answer within an hour means no.
+`cancel_policy` wait for the person. The broker keeps such a request, asks the company whether there is
+an open claim, and shows the answer to the person, but not to the agent. After a yes it sends the
+request to the company itself. No answer within an hour means no.
 
 A mandate is a JWT signed with Ed25519. It says who gave it, to which agent, at which companies,
 for which actions, and until when. The companies know three actions: `read_claim`,
@@ -109,7 +110,8 @@ go run ./scripts/approvals dana
 ```
 
 To see it, give a mandate with `"cancel_policy"` in `actions`, and ask for that action. The agent gets
-status 202 and `waiting for approval`. The rules are in `policy.json`: `allow`, `ask` or `deny` for
+status 202 and `waiting for approval`. The question warns about an open claim, and also when the claim
+could not be checked. If the claim changes before you answer, a yes is not carried out. The rules are in `policy.json`: `allow`, `ask` or `deny` for
 each action. After a change, start the broker again with `up -d --build`.
 
 ### Let an agent use the mandate
@@ -280,8 +282,11 @@ numbers from one model. The method, the limits and the other results are in
   does not know whether this is the address that the person meant. This is the open question of
   the project.
 - **An approval is only as good as the person's attention.** The question shows the agent, the company,
-  the action and its details. It does not say that there is an open claim, because the broker does not
-  know. In the last row of the table above, the person could still approve by mistake.
+  the action, its details and the status of the claim. The person can still approve without reading, and
+  the claim is the only fact that the broker checks. A new address with no city looks fine to it.
+- **The broker believes the company about the claim.** It shows only statuses that it knows, so a company
+  cannot write to the person through it. But a company that says "approved" when the claim is open is
+  not caught.
 - **An approval is asked only on this computer.** If the terminal program is closed, nobody is told, and
   the request ends as a no.
 - **A person is only as safe as their secret.** Whoever has it can issue mandates and
