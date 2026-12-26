@@ -813,7 +813,7 @@ The audit log has the three decisions with their reasons. The old revoke was sti
 A request with no mandate got 403.
 
 **Then, around the broker.** A pod with the labels of an agent and no mandate asked each company directly for `read_claim`, with a limit
-of 5 seconds. The same test ran three times: with the network rules, without them, and after they were put back.
+of 5 seconds, starting 3 seconds after the pod ran. The same test ran three times: with the network rules, without them, and after they were put back.
 
 | Network rules | Broker | company-a | company-b |
 | --- | --- | --- | --- |
