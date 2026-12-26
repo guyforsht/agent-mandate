@@ -36,6 +36,7 @@ type approvalResponse struct {
 	Company   string    `json:"company"`
 	Action    string    `json:"action"`
 	Details   string    `json:"details"`
+	Claim     string    `json:"claim"` // from the company, see readClaim
 	ExpiresAt time.Time `json:"expires_at"`
 }
 
@@ -63,10 +64,16 @@ func (b *broker) askPerson(w http.ResponseWriter, r *http.Request, m mandate.Man
 	if m.ExpiresAt.Before(expires) {
 		expires = m.ExpiresAt // the mandate must still be valid when the person answers
 	}
-	id, err := b.db.AskApproval(store.Approval{
+	a := store.Approval{
 		MandateID: m.ID, Person: m.Person, Agent: m.Agent,
 		Company: company, Action: action, Details: details, ExpiresAt: expires,
-	}, now)
+	}
+	id, err := b.db.FindApproval(a, now)
+	if err == nil && id == "" { // a new question, so find out what the person should know
+		// Also if the agent hangs up. Otherwise it could choose to ask without the facts.
+		a.Claim = b.readClaim(context.WithoutCancel(r.Context()), m.Person, company)
+		id, err = b.db.AskApproval(a, now)
+	}
 	if errors.Is(err, store.ErrRefused) || errors.Is(err, store.ErrTooManyWaiting) {
 		deny(http.StatusForbidden, err.Error())
 		return
@@ -131,7 +138,7 @@ func (b *broker) handleWaiting(w http.ResponseWriter, r *http.Request) {
 	}
 	list := []approvalResponse{} // not nil, so that an empty list is [] in JSON
 	for _, a := range found {
-		list = append(list, approvalResponse{a.ID, a.Agent, a.Company, a.Action, a.Details, a.ExpiresAt})
+		list = append(list, approvalResponse{a.ID, a.Agent, a.Company, a.Action, a.Details, a.Claim, a.ExpiresAt})
 	}
 	writeJSON(w, http.StatusOK, list)
 }
@@ -155,14 +162,16 @@ func (b *broker) handleApprove(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	decision := b.logDecision(a.MandateID, a.Company, a.Action, b.recheck(a))
+	// The person has decided, so finish even if they close the program that waits for the answer.
+	ctx := context.WithoutCancel(r.Context())
+	claim := b.readClaim(ctx, a.Person, a.Company) // slow, so it comes before the other checks
+	decision := b.logDecision(a.MandateID, a.Company, a.Action, b.recheck(a, claim, time.Now()))
 	if decision.Outcome != policy.Allow {
 		writeJSON(w, http.StatusForbidden, errorResponse{decision.Reason})
 		return
 	}
 
-	// The person has decided, so finish even if they close the program that waits for the answer.
-	status := b.send(context.WithoutCancel(r.Context()), w, a.Person, a.Company, a.Action, []byte(a.Details))
+	status := b.send(ctx, w, a.Person, a.Company, a.Action, []byte(a.Details))
 	result, reason := "done", fmt.Sprintf("the company answered %d, request %s", status, a.ID)
 	if status == 0 {
 		result, reason = "unknown", "the company did not answer, request "+a.ID
@@ -200,9 +209,12 @@ func (b *broker) answer(w http.ResponseWriter, r *http.Request, yes bool) (store
 }
 
 // recheck decides again after the person said yes, because time has passed. The signature and
-// the content of the mandate were checked when the agent asked, and Answer checked the time.
-// What can change since then is a revoke, and the settings of the broker after a restart.
-func (b *broker) recheck(a store.Approval) policy.Decision {
+// the content of the mandate were checked when the agent asked. What can change since then is a
+// revoke, the time, the settings of the broker after a restart, and what the person was told.
+func (b *broker) recheck(a store.Approval, claim string, now time.Time) policy.Decision {
+	if !now.Before(a.ExpiresAt) { // the mandate may have ended while the company was answering
+		return policy.Decision{Reason: "the request expired"}
+	}
 	revoked, err := b.db.IsRevoked(a.Person, a.MandateID)
 	if err != nil {
 		return policy.Decision{Reason: "cannot check revocation"}
@@ -215,6 +227,9 @@ func (b *broker) recheck(a store.Approval) policy.Decision {
 	}
 	if b.policy[a.Action] == policy.Deny { // also when the action is no longer in the policy
 		return policy.Decision{Reason: "denied by the policy"}
+	}
+	if claim != a.Claim {
+		return policy.Decision{Reason: "the claim status changed after the person was asked"}
 	}
 	return policy.Decision{Outcome: policy.Allow, Reason: "approved by the person, request " + a.ID}
 }

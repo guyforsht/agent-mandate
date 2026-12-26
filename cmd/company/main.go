@@ -85,6 +85,9 @@ func load(path string) (*company, error) {
 // broker may be able to reach it.
 func (c *company) routes() http.Handler {
 	mux := http.NewServeMux()
+	// The broker asks this for the person before they approve an action. It is not an action, so
+	// no agent can ask for it through the broker.
+	mux.HandleFunc("GET /customers/{customer}/facts", c.handleReadClaim)
 	mux.HandleFunc("POST /customers/{customer}/actions/read_claim", c.handleReadClaim)
 	mux.HandleFunc("POST /customers/{customer}/actions/update_address", c.handleUpdateAddress)
 	mux.HandleFunc("POST /customers/{customer}/actions/cancel_policy", c.handleCancelPolicy)

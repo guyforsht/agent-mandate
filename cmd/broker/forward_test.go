@@ -2,6 +2,8 @@ package main
 
 import (
 	"bytes"
+	"cmp"
+	"fmt"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -18,9 +20,17 @@ type fakeCompany struct {
 	paths   []string
 	headers []http.Header
 	bodies  []string
+
+	facts []string // paths of the requests for facts, which are not actions
+	claim string   // the status in the facts, "in review" if empty
 }
 
 func (f *fakeCompany) ServeHTTP(w http.ResponseWriter, r *http.Request) {
+	if r.Method == http.MethodGet {
+		f.facts = append(f.facts, r.URL.Path)
+		fmt.Fprintf(w, `{"company":"company-a","customer":"dana","claim":%q}`, cmp.Or(f.claim, "in review"))
+		return
+	}
 	f.paths = append(f.paths, r.URL.Path)
 	f.headers = append(f.headers, r.Header)
 	body, _ := io.ReadAll(r.Body)
