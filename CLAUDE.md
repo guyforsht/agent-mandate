@@ -1,199 +1,148 @@
-# Agent Mandate (working name)
+# Agent Mandate (project name: Sayag)
 
-A small, neutral layer that sits between people's AI agents and companies.
-A person gives an agent a limited, signed permission (a "mandate"). The layer checks it
-on every request, and the person can revoke it in one place, for every company at once.
-
-**The one-sentence demo:** two different agents, two different fake companies, one layer
-in the middle. Revoke a mandate once, and it stops working at both companies.
+A layer that sits between a person's AI agent and companies. The person gives the agent a
+signed mandate: which actions, at which companies, and until when. The layer checks every
+request against the mandate, and the person can revoke it once, for every company.
 
 This is a learning and portfolio project, not a product. Similar protocols and products
-already exist, so never describe it as new or first in the README.
+already exist, so never describe it as new or first. All companies, people and data in it are
+fictional.
 
-## About me and how to work with me
+The five original stages are done. Work now is new features, fixes and experiments.
+`README.md` describes what exists and how to run it.
 
-- Third-year software engineering student. I know Python and Java.
-- I have done basic Docker (build, run, logs) and basic Kubernetes (minikube, pods,
-  secrets, debugging broken pods).
-- Assume I am new to Go, JWT and OAuth. Explain them the first time they come up.
-- **Talk to me in simple Hebrew.** Code, comments, commit messages and README in English.
+## Working with me
 
-### Rules for you, Claude Code
+- I am a third-year software engineering student. I know Python and Java, and I am learning Go,
+  security and infrastructure through this project.
+- **Talk to me in simple Hebrew.** Code, comments, commit messages, docs and pull requests are
+  in English.
+- Tell me when I am wrong. Never say that something works unless you ran it, and say what you
+  did not run.
+- When there is a real design decision, show me the options and the tradeoff, recommend one, and
+  let me choose. Record the choice in `docs/decisions.md` in a few lines, with its price.
+- I must be able to explain `internal/mandate/` without help. When a change touches it, walk me
+  through the important lines, then ask me three interview-style questions and correct my
+  answers honestly. Keep other explanations short.
 
-1. **You write the code, and I work through it with you.** For each step: say in a few
-   sentences what we are about to build and why, write a small piece (one function or one
-   file, not a whole stage), run it, then walk me through the important lines.
-2. Go deeper on `internal/mandate/` (issuing, verifying, revoking). It is the heart of the
-   project, and I must be able to explain it without help. Keep boilerplate explanations
-   short. After each step, stop so I can ask questions before you continue.
-3. Work on **one stage at a time**, in small steps. Do not start the next stage until the
-   "Done when" list passes and I say to continue.
-4. Do not add features, dependencies or abstractions that are not in this file.
-   If you think one is needed, ask first and explain the tradeoff.
-5. When there is a real design decision, show me the options and the tradeoff, and let me
-   choose. Record the choice in `docs/decisions.md` in two or three lines.
-6. At the end of every stage, ask me three interview-style questions about what we built,
-   and correct my answers honestly.
-7. Tell me when I am wrong. Never say that something works unless you ran it.
+## How a change is made
+
+1. Before a new feature, agree with me on a short design: what it does, what it does not do, and
+   how it can fail. A small fix does not need this.
+2. Work on a separate branch, never directly on `main`. One topic per branch, in small commits
+   with clear messages.
+3. Commit and push to that branch without asking. Open a pull request that says what changed,
+   why, and what was tested.
+4. **Merge only with my approval**, for each pull request.
+5. Update the docs in the same pull request: `README.md` if behavior or commands changed, and
+   `docs/decisions.md` if a decision was made.
+
+Ask me before you:
+
+- add an external service, or do anything that costs money. This includes every run that calls
+  the real Gemini API. The tests use a fake model.
+- add a dependency. The default is the standard library, in Go and in Python.
+- add a feature that I did not ask for.
+- delete a database or a Docker volume, except the ones that `scripts/demo.sh` creates for itself.
 
 ## Architecture
 
 ```
 person --(issue / revoke)--> broker
-agent  --(request + mandate)--> broker --(only if allowed)--> company A or B
+agent  --(request + mandate)--> broker --(only if allowed)--> company-a or company-b
 ```
 
-- **broker** (Go): issues, verifies and revokes mandates, forwards allowed requests,
-  and writes an audit log.
-- **company** (Go): one program run twice with different configuration, as two fake
-  insurance companies. It has fake customers and simple service actions.
-- **agents** (Python): a scripted agent, and later a real one using Gemini.
-
-### A mandate contains
-
-| Field | Meaning |
+| Path | What is in it |
 | --- | --- |
-| `id` | Unique id, used for revocation |
-| `person` | Who gave the permission |
-| `agent` | Which agent received it |
-| `companies` | Where it is valid |
-| `actions` | What is allowed. Anything not listed is denied |
-| `expires_at` | When it stops being valid |
+| `internal/mandate/` | The core: issue, sign, verify and decide. `Check` runs every check on a request |
+| `internal/store/`, `internal/audit/` | SQLite (revokes and events), and the audit log |
+| `internal/person/` | Recognizes a person by their secret |
+| `cmd/broker/` | The HTTP service: `POST /mandates`, `/mandates/{id}/revoke`, `/verify`, `/companies/{company}/actions/{action}` |
+| `cmd/company/` | One program, run twice as two fake insurance companies |
+| `agents/` | Python agents: a scripted one, and one that uses Gemini |
+| `lab/` | A local page for experiments. It holds a person's secret, so it is not part of the system |
+| `deploy/`, `scripts/` | Docker Compose, Kubernetes, the demo, and the tools that create a key and a secret |
 
-It is a JWT signed with Ed25519 (`EdDSA`). Map the fields to standard JWT claims where one
-fits (`jti`, `sub`, `aud`, `exp`, `iss`), and explain that mapping to me.
+- The layer stays a separate component from the agent. It must not depend on the agent's code,
+  or on the agent behaving well.
+- A mandate is a JWT signed with Ed25519. Its fields are in `internal/mandate/mandate.go`.
+- The company actions are `read_claim`, `update_address` and `cancel_policy`. The list is written
+  separately in the broker, the company, the Gemini agent and the lab, so a new action must be
+  added in each.
 
-### Company actions
+## Decisions: allow, needs approval, deny
 
-- `read_claim`: read the status of a claim
-- `update_address`: change the customer's address
-- `cancel_policy`: cancel a policy
+Every request ends in exactly one of three outcomes:
 
-### Security rules that must always hold
+| Outcome | Meaning |
+| --- | --- |
+| allow | The request is forwarded to the company |
+| needs approval | Nothing is forwarded unless the person approves |
+| deny | Nothing is forwarded |
 
+**Built today: only allow and deny.** Do not describe "needs approval" as existing until it is
+merged. The policy also gets its own file, separate from the code of the agent. That file does not
+exist yet either.
+
+**Open, do not decide it alone:** how the policy file and the mandate combine when they disagree.
+Ask me before writing code that depends on it, then replace this paragraph with the decision.
+
+## Security rules that must always hold
+
+- **Decisions are made in code, never by a model.**
 - **Deny by default.** A missing, unreadable or unknown value means "no".
-- If the broker cannot check revocation, it denies the request.
-- The verifier accepts only `EdDSA`. It never trusts the algorithm named in the token.
+- **Any failure blocks the request.** If the broker cannot check revocation or cannot save the
+  decision in the log, it denies. The one exception is a revoke: once saved, it holds even if the
+  log fails.
+- The verifier accepts only `EdDSA` and always uses our own key. It never trusts an algorithm or
+  a key named in the token.
 - The customer is taken from the verified mandate, never from what the agent wrote.
-- Issuing and revoking need the person's credential, which the agent must never have.
-- The agent never has the signing key.
+- Issuing and revoking need the person's credential, which the agent must never have. Approving
+  a request will need it too: an agent can never approve its own request.
+- The agent never has the signing key, and the model never sees the mandate.
+- Companies are reachable only from the broker.
+- Agent containers stay locked down: non-root user, read-only filesystem, no capabilities,
+  `no-new-privileges`.
 - Every decision is logged with time, mandate id, action, company, result and reason.
-  Never log the token itself.
+  Never log a token or a secret.
 
-## Stages
+## Tests
 
-### Stage 1: the core, in Go only
-
-No AI, Docker or database. Keep revocations in memory. Use the standard library plus one
-JWT library (`github.com/golang-jwt/jwt/v5`).
-
-- `POST /mandates`: issue (person's credential required)
-- `POST /verify`: given a mandate, a company and an action, answer allow or deny + reason
-- `POST /mandates/{id}/revoke`: revoke (person's credential required)
-
-Start with a hello-world HTTP server so I can learn Go basics: packages, structs, errors,
-interfaces and tests.
-
-**Done when**
-- [ ] Table-driven tests cover: valid, expired, revoked, changed payload, wrong signing
-      key, wrong algorithm, wrong company, action not allowed
-- [ ] `go test ./...` and `go vet ./...` pass
-- [ ] I can explain how a signature proves that nobody changed the mandate
-
-### Stage 2: two companies, with Docker Compose
-
-- Add the company service and run it twice.
-- Add `POST /companies/{company}/actions/{action}` to the broker: verify, then forward.
-- Store revocations and the audit log in SQLite on a volume. Before we do it, ask me what
-  would happen to revoked mandates if the broker restarted with memory only.
-- Use multi-stage Dockerfiles and small images.
-- Put the companies on a network that only the broker can reach.
-
-**Done when**
-- [ ] `docker compose up` starts everything
-- [ ] One mandate works at both companies; after one revoke it fails at both
-- [ ] A revoked mandate is still revoked after a broker restart
-- [ ] A script, `scripts/demo.sh`, shows this from start to finish
-
-**This is already a complete project. Write the first README here.**
-
-### Stage 3: the agents, in Python
-
-- First a scripted agent with no AI, so that problems are easy to locate.
-- Then a Gemini agent with one tool per company action. The API key comes from an
-  environment variable.
-- The mandate is attached by the code that runs the tool. It is never placed in the
-  model's prompt or context.
-- Harden the agent container: non-root user, read-only filesystem, all Linux capabilities
-  dropped, `no-new-privileges`. Explain what each one prevents.
-
-**Done when**
-- [ ] Both agents complete an allowed action, and are clearly refused a forbidden one
-- [ ] From inside the agent container I can show that the signing key and the person's
-      credential are not there
-
-### Stage 4: Kubernetes, on minikube
-
-My laptop has 8 GB of memory, so use one node. NetworkPolicy is enforced only with a
-network plugin that supports it: `minikube start --cni=calico`.
-
-- Plain YAML, no Helm. Deployments, Services, probes and resource limits.
-- One broker replica with a persistent volume, because SQLite is a single file.
-- Signing key in a Secret mounted only in the broker. Explain why base64 is not encryption.
-- The same container hardening as stage 3, through `securityContext`.
-- NetworkPolicy: companies accept traffic only from the broker. Agents may reach only the
-  broker, DNS, and the public internet on port 443 for Gemini. NetworkPolicy cannot filter
-  by domain name, so document that gap.
-
-**Done when**
-- [ ] The stage 2 demo works in the cluster
-- [ ] An agent calling a company directly is blocked, and we proved that the policy is the
-      reason by testing with and without it
-
-### Stage 5: try to break it
-
-Test only this project, on my machine. For each attempt write down the expected result, the
-actual result and the reason, in `docs/findings.md`.
-
-1. Expired, forged and edited mandates
-2. An action that was not allowed
-3. An agent that bypasses the broker
-4. An agent that tries to issue or extend its own mandate
-5. Text hidden in a company response that tells the agent to do something else
-6. A mandate stolen by another agent. I expect this one to **succeed**, because whoever
-   holds the token can use it. Explain it, then discuss possible fixes
-7. An action that is allowed by the mandate but is not what the person meant. The broker
-   cannot catch this one. It is the open question of the project
-
-Do not hide failures. They are the interesting part.
-
-**Done when**
-- [ ] `docs/findings.md` covers all seven, including what we did not solve
-
-## Suggested layout
-
-```
-cmd/broker/          cmd/company/
-internal/mandate/    # the core: issue, verify, revoke
-internal/store/      internal/audit/
-agents/              # Python
-deploy/compose/      deploy/k8s/
-scripts/             docs/decisions.md      docs/findings.md
+```bash
+go test ./...
+go vet ./...
+gofmt -l .                                # must print nothing
+python3 -m unittest discover agents
+python3 -m unittest discover lab
+./scripts/demo.sh                         # needs Docker; run it when the broker, company or deploy changes
 ```
 
-## Out of scope
+- Every new behavior has a test, including the ways it can fail. Prefer table-driven tests in Go.
+- **Every security fix comes with a test that failed before the fix.** Run the test without the
+  fix, see it fail, and say so in the pull request.
+- Never delete, skip or weaken a test to make it pass.
 
-Real companies, real people or real personal data, payments, a full OAuth server, user
-interface, cloud deployment, Helm, service mesh, high availability.
+## Experiments
 
-## Git and secrets
+My posts rely on the published experiments, so **do not change them or their results**: the seven
+attempts in `docs/findings.md`, their summary in `README.md`, and the runs in `data/lab.db`.
 
-- Small commits with clear messages. Ask me before every commit and push.
-- Before the first commit, add a `.gitignore` covering keys, `.env` and database files.
-- Keys are generated locally by a script and never committed.
+- A new run is a new, dated section in `docs/findings.md`, even when it repeats an old scenario or
+  shows that an old problem is fixed.
+- Before the first run, write down the setup, the expected result and what counts as wrong.
+- Changing the Gemini agent's instructions, tools or model makes new runs hard to compare with old
+  ones. Say so next to the results.
+- Report failures and small samples honestly. They are the interesting part.
+- Attack only this project, on my computer or in a development container.
 
-## README must include
+## Secrets and data
 
-What it does and for whom, a diagram, how to run the demo, key decisions and tradeoffs, what
-it does **not** solve, and an honest note that Kubernetes is not needed at this size and is
-here to demonstrate isolation.
+- Never commit keys, secrets, `.env` or database files. `.gitignore` covers them; check
+  `git status` before each commit.
+- Never print the contents of `keys/`, `secrets/` or `.env`, in a terminal or in a message.
+- Keys are generated locally by `scripts/genkey` and `scripts/addperson`.
+
+## Out of scope unless I ask
+
+Real companies, real people or real personal data, payments, a full OAuth server, a user interface
+beyond the lab, cloud deployment, Helm, service mesh, high availability.
