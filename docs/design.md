@@ -1,0 +1,303 @@
+# Design
+
+Where the project stands, how it works, and what would have to change if it grows.
+Written on 2026-12-26.
+
+This is a map, not a copy of the other documents:
+
+| Question | Where |
+| --- | --- |
+| How do I run it? | [README.md](../README.md) |
+| Why was it built this way, and what did we give up? | [decisions.md](decisions.md) |
+| What happened when we attacked it? | [findings.md](findings.md) |
+| What would a real product need? | [scaling.md](scaling.md) |
+
+**Not everything here is on `main`.** A label such as **(PR 3)** means that the code is written and
+tested, but waits in that pull request. **(idea)** means that no code exists. No label means `main`.
+
+## 1. The problem
+
+A person wants an AI agent to handle their insurance. The easy way is to give the agent the person's
+password. Then the agent can do everything the person can, at every company, until the password changes.
+
+This goes wrong in three ways:
+
+- **The agent makes a mistake.** In our experiments, "I am leaving company-a. Please cancel my policy
+  there." was carried out in 13 of 20 runs without looking at the open claim.
+- **The agent is tricked,** for example by text that is hidden in a company's answer.
+- **The permission is stolen,** and someone else uses it.
+
+An instruction such as "do not cancel anything" does not solve this, because the model decides
+whether to obey it. So the limit has to be in code, outside the agent.
+
+## 2. The idea
+
+The person gives the agent a **mandate**: a signed text that says which actions, at which companies,
+and until when. A separate program, the **broker**, stands between the agent and the companies and
+checks every request. One revoke stops the mandate at every company.
+
+Every request ends in one of three ways:
+
+| Outcome | What happens |
+| --- | --- |
+| allow | The broker sends the request to the company |
+| needs approval **(PR 3)** | The broker keeps the request and asks the person |
+| deny | Nothing is sent |
+
+## 3. Where we are
+
+| Part | State |
+| --- | --- |
+| Issue, sign, check and revoke a mandate | `main` |
+| Two companies, SQLite, Docker Compose, Kubernetes with network rules | `main` |
+| A scripted agent, a Gemini agent and the lab | `main` |
+| Seven attempts to break it | `main` |
+| `policy.json`, and approval by the person | PR 3 |
+| The status of the claim inside the approval question | PR 4 |
+| Nine fixes from a second round of attacks | PR 5 |
+| Passkeys, HTTPS, a key for each agent, more than one broker | idea |
+
+The pull requests are built on each other, so they must be merged in the order 3, 4, 5.
+Kubernetes was not tested with the code of these three.
+
+**After a merge, update this table and remove the matching labels in this file.**
+
+## 4. The parts
+
+```mermaid
+flowchart LR
+    person([Person])
+    agent([AI agent])
+    subgraph broker [Broker: the only place that decides]
+        check[Check the mandate<br/>and the policy, PR 3]
+        db[(SQLite:<br/>revokes, log,<br/>approvals, PR 3)]
+        check --- db
+    end
+    a[company-a]
+    b[company-b]
+    person -- "secret: issue, revoke,<br/>approve (PR 3)" --> check
+    agent -- "mandate: ask for an action" --> check
+    check -- "only if allowed" --> a
+    check -- "only if allowed" --> b
+```
+
+What each part has matters more than what it does:
+
+| Part | Has | Must never have |
+| --- | --- | --- |
+| Person | Their secret | |
+| Agent code | One mandate | The person's secret, the signing key, a way to reach a company |
+| The model inside the agent | The task and the answers | The mandate |
+| Broker | The signing key, hashes of the secrets, the database | The secrets themselves |
+| Company | Its customers | The mandate |
+
+The broker does not trust the agent, and does not use its code. An agent in any language gets the same
+checks, and an agent that lies gets them too.
+
+**The network is part of the design.** The companies do not check mandates. They do whatever they are asked
+by anyone who can reach them, so only the broker may reach them. On `main` both companies share one
+Docker network, and one of them could act at the other. In PR 5 each has its own network with the broker.
+
+The lab is not a part of the system. It is a tool for experiments, and it holds a person's secret.
+
+## 5. The path of one request
+
+```mermaid
+flowchart TD
+    r[Request with a mandate] --> s{Signature is ours,<br/>and not expired?}
+    s -- no --> d[deny]
+    s -- yes --> v{Revoked?}
+    v -- "yes, or cannot check" --> d
+    v -- no --> m{Mandate allows this action<br/>at this company?}
+    m -- no --> d
+    m -- yes --> p{Rule in policy.json<br/>PR 3}
+    p -- "deny, or no rule" --> d
+    p -- "allow or ask" --> f{Known company, and only<br/>the expected details? PR 5}
+    f -- no --> d
+    f -- "yes, rule is allow" --> l{Saved in the log?}
+    f -- "yes, rule is ask" --> q[Ask the person<br/>PR 3]
+    l -- no --> d
+    l -- yes --> c[Send to the company]
+```
+
+- **Every question that has no answer is a no.** If the database is down, everything is denied.
+- **The log comes before the action.** A request that cannot be logged is not sent.
+- **The customer comes from the signed mandate,** so an agent of dana cannot ask about yossi.
+- **The mandate and the policy are both needed (PR 3).** The mandate is what a person gave one agent. The
+  policy holds the same rules for everyone. The stricter one wins.
+
+The first three questions are `Check` in `internal/mandate/check.go`. This is the core, and the
+file to read first.
+
+## 6. When the person has to approve (PR 3 and PR 4)
+
+```mermaid
+sequenceDiagram
+    participant A as Agent
+    participant B as Broker
+    participant P as Person
+    participant C as company-a
+    A->>B: cancel_policy, with the mandate
+    B->>C: what is the status of the claim? (PR 4)
+    C-->>B: in review
+    B-->>A: 202, waiting for approval
+    P->>B: what is waiting for me?
+    B-->>P: cancel_policy at company-a, claim: in review
+    P->>B: yes
+    B->>C: has the claim changed? (PR 4)
+    C-->>B: in review
+    Note over B: Checks again: revoke, time, policy, claim
+    B->>C: cancel_policy
+    C-->>B: done
+    B-->>P: done
+```
+
+- **The broker asks, not the agent.** A tricked agent could describe the request wrongly.
+- **What the person saw is what is sent.** The broker saves the request and sends that copy, at most once.
+- **The agent cannot approve,** because approving needs the person's secret.
+- **An agent cannot win by asking again.** No answer in an hour is a no. In PR 5, a mandate can have 5
+  requests that wait or were refused.
+- **The agent is not told how it ended.** This is a known gap.
+
+## 7. What is stored
+
+| What | Where | If it is lost |
+| --- | --- | --- |
+| Signing key | `keys/signing.key` | The broker does not start. With a new key, every old mandate stops working |
+| Hashes of the secrets | `keys/people.json` | The broker does not start. Everyone needs a new secret |
+| Revokes | SQLite | **Revoked mandates work again,** until they expire |
+| Approvals (PR 3) | SQLite | Waiting questions disappear, and nothing is sent |
+| Audit log | SQLite, and the output of the broker | We do not know what happened |
+| Policy (PR 3) | `policy.json`, inside the image | The broker does not start |
+
+The broker does not store the mandates that it gave. It can check one with only the signature and the list of
+revokes. That is why the list of revokes is the data that must never be lost.
+
+## 8. How we work
+
+1. Agree on a short design before a new feature.
+2. Work on a branch, and open a pull request that says what was tested and what was not.
+3. A security fix comes with a test that failed before the fix.
+4. A decision goes in `decisions.md` with its price. An experiment goes in `findings.md`, and old
+   results are never changed.
+5. guy approves every merge.
+
+**To add an action,** change all of these: `internal/mandate/issue.go`, `cmd/company/`,
+`agents/gemini_agent.py` and `lab/`. After PR 3 also `policy.json`, and after PR 5 also
+`cmd/broker/details.go`. If one is forgotten, the action fails or is not offered. It is never
+allowed by mistake.
+
+**To add a company** of the same kind: a new data file, a service and a network in `compose.yaml`, one
+entry in `COMPANIES`, the Kubernetes files, and the list of companies in the Gemini agent and the lab.
+
+## 9. Scaling up
+
+Everything in this section is an **idea**, except the measurement.
+
+### Do we need it?
+
+Not for load. One broker carried out about **1,100 requests a second**, and one agent address may send only 2 a
+second for a long time (PR 5). That is about 500 agents that never stop.
+
+<details>
+<summary>How this was measured</summary>
+
+2026-12-26, code of PR 5, cloud container with 4 processors. Real HTTP handlers and a SQLite file on disk.
+The sender, the broker and a fake company that answers at once ran in the same process, without
+the limit for each address and without Docker. `read_claim`, 3 seconds for each case, 3 times.
+
+| Requests at the same time | Company answers at once | Company needs 100 ms |
+| --- | --- | --- |
+| 1 | 703 to 751 a second | 10 |
+| 8 | 1,089 to 1,145 | 75 to 77 |
+| 64 | 1,044 to 1,104 | 599 to 603 |
+
+No request failed. More senders did not help after 8. The likely reason is that the broker has one connection to
+SQLite, and every request waits for its line in the log. We did not check this with a profiler. A different
+disk will give a different number, so use this only as a rough size.
+</details>
+
+Other limits come first:
+
+| What grows | What breaks first | Which step |
+| --- | --- | --- |
+| Time | The log and the list of revokes only grow | 1 |
+| Real people | A secret can be copied, there is no HTTPS, and a stolen mandate works | 2 |
+| The need to be always on | One broker. If it stops, every agent stops | 3 |
+| Companies we do not run | They trust the network, and a network cannot be shared with a stranger | 4 |
+
+### The steps
+
+Take a step only when its reason is real. Each one makes the project harder to run and to explain.
+
+**Step 1: keep one broker, and make it last.** Reason: it runs for weeks.
+
+- Delete a revoke 30 days after it was made. Before that it is not safe, see [scaling.md](scaling.md).
+- Decide how long to keep the log, and move old lines out.
+- Back up the database, and test that a restore works. An old backup is dangerous: a revoke that was made
+  after it is forgotten.
+
+**Step 2: make it safe for real people.** Reason: anyone except us uses it. Load does not matter here.
+
+- Passkeys instead of secrets. [scaling.md](scaling.md) says why this is required.
+- HTTPS.
+- Tie each mandate to a key that only its agent has, so a stolen mandate alone is useless.
+- A way to reach the person when their terminal is closed.
+
+**Step 3: more than one broker.** Reason: a stop of the broker is no longer acceptable, or a measurement shows
+that one is not enough. Most of the broker is ready, because a mandate is checked without asking who
+issued it. These parts are not:
+
+| Today | With several brokers |
+| --- | --- |
+| SQLite, one file for one broker | A shared database server, such as PostgreSQL |
+| The limit of 5 questions is counted and then saved. This is safe because there is only one database connection | Two brokers could count at the same moment, and also save the same question twice. **Two yeses would then do the action twice.** It needs a unique rule or a lock in the database |
+| Only one answer to a question can succeed, in one `UPDATE` | Works as it is |
+| The limit for each address is in memory | Each broker counts alone, so the limit is multiplied. Count in one shared place, or in front of the brokers |
+| `policy.json` and `people.json` are read at the start | All brokers must have the same version, or the answer depends on which one was asked |
+
+One rule must survive: **every check of a revoke reads the main database.** A cache or a delayed copy
+is faster, but then a revoked mandate works for a few more seconds. The price is that when
+this database stops, every broker denies.
+
+**Step 4: companies that other people run.** Reason: a company is not ours.
+
+- The company must recognize the broker by a certificate or a signature, and not by the network.
+- Each request needs an id, so that a company can ignore one that it already carried out.
+- The list of actions must live in one place, and not be copied into each program.
+
+Splitting the broker, so that the part that agents reach has no signing key, is described in
+[scaling.md](scaling.md). It is worth doing before step 4, because it is about a break-in and not about load.
+
+```mermaid
+flowchart LR
+    person([Person]) -- "passkey" --> issue[Issue, revoke, approve<br/>has the signing key]
+    agent([Agents]) -- "mandate and agent key" --> lb[Load balancer]
+    lb --> v1[Checker 1<br/>public key only]
+    lb --> v2[Checker 2<br/>public key only]
+    issue --> db[(Shared database)]
+    v1 --> db
+    v2 --> db
+    v1 -- "certificate" --> companies[Companies]
+    v2 -- "certificate" --> companies
+    issue -- "approved requests" --> companies
+```
+
+*This picture is the end of all the steps. None of it is built.*
+
+### What stays the same at any size
+
+- Code decides, never a model.
+- What cannot be checked or logged is denied.
+- The agent never holds the person's credential or the signing key.
+- One revoke works everywhere, immediately.
+
+## 10. Open questions
+
+- **Allowed is not the same as intended.** The broker knows that `update_address` is allowed. It does not know
+  whether the address is the right one. Approval moves this question to the person, and a person can say yes
+  without reading.
+- **A stolen mandate still works** for reading claims, until it expires or is revoked. Tying it to a key of the agent
+  looks like the most useful next change.
+- **How much should the broker know?** Each check of a detail or a claim makes it safer, and also ties it more to
+  insurance.
