@@ -13,8 +13,7 @@ func TestToClaims(t *testing.T) {
 		Person:    "dana",
 		Agent:     "agent-1",
 		AgentKey:  make(ed25519.PublicKey, ed25519.PublicKeySize),
-		Companies: []string{"company-a", "company-b"},
-		Actions:   []string{"read_claim"},
+		Companies: Companies{"company-a": {"read_claim": Allow}, "company-b": {"read_claim": Allow}},
 		ExpiresAt: time.Date(2030, 1, 1, 0, 0, 0, 0, time.UTC),
 	}
 
@@ -23,10 +22,10 @@ func TestToClaims(t *testing.T) {
 		t.Fatalf("marshal claims: %v", err)
 	}
 
-	want := `{"agent":"agent-1","actions":["read_claim"],` +
+	want := `{"agent":"agent-1","companies":{"company-a":{"read_claim":"allow"},"company-b":{"read_claim":"allow"}},` +
 		`"cnf":{"jwk":{"kty":"OKP","crv":"Ed25519","x":"AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA"}},` +
 		`"iss":"agent-mandate-broker","sub":"dana",` +
-		`"aud":["company-a","company-b"],"exp":1893456000,"jti":"m-1"}`
+		`"exp":1893456000,"jti":"m-1"}`
 	if string(got) != want {
 		t.Errorf("claims JSON:\n got %s\nwant %s", got, want)
 	}

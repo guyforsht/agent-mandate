@@ -32,8 +32,7 @@ func TestVerifyEndpoint(t *testing.T) {
 			Person:    "dana",
 			Agent:     "agent-1",
 			AgentKey:  agentPublic,
-			Companies: []string{"company-a"},
-			Actions:   []string{"read_claim"},
+			Companies: allowed([]string{"company-a"}, []string{"read_claim"}),
 			ExpiresAt: time.Now().Add(time.Hour),
 		}, privateKey)
 		if err != nil {

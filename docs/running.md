@@ -26,7 +26,8 @@ this command again with `--force-recreate`.
 Dana gives an agent a mandate for one hour, with the public key of the agent:
 
 ```bash
-jq -n --rawfile key secrets/agent-1.pub '{agent: "agent-1", agent_key: ($key | rtrimstr("\n")), companies: ["company-a", "company-b"], actions: ["read_claim"],
+jq -n --rawfile key secrets/agent-1.pub '{agent: "agent-1", agent_key: ($key | rtrimstr("\n")),
+        companies: {"company-a": ["read_claim"], "company-b": ["read_claim"]},
         expires_at: (now + 3600 | todate)}' |
   curl -s localhost:8080/mandates -H "Authorization: Bearer $(cat secrets/dana.secret)" -d @- \
   > secrets/mandate.json
@@ -60,10 +61,11 @@ notification. Type `yes` or `no`:
 go run ./scripts/approvals dana
 ```
 
-To see it, give a mandate with `"cancel_policy"` in `actions`, and ask for that action. The agent gets
+To see it, give a mandate with `"cancel_policy"` in the list of company-a, and ask for that action. The agent gets
 status 202 and `waiting for approval`. The question warns about an open claim, and also when the claim
 could not be checked. If the claim changes before you answer, a yes is not carried out. The rules are in `policy.json`: `allow`, `ask` or `deny` for
 each action of each company. After a change, start the broker again with `up -d --build`.
+A rule that became less strict counts only for new mandates.
 
 ### Let an agent use the mandate
 

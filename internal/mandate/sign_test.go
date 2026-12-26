@@ -17,8 +17,7 @@ func TestSign(t *testing.T) {
 		ID:        "m-1",
 		Person:    "dana",
 		Agent:     "agent-1",
-		Companies: []string{"company-a"},
-		Actions:   []string{"read_claim"},
+		Companies: Companies{"company-a": {"read_claim": Allow}},
 		ExpiresAt: time.Date(2030, 1, 1, 0, 0, 0, 0, time.UTC),
 	}
 

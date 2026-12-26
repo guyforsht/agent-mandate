@@ -274,7 +274,7 @@ def run_agent(store: Store, run: dict) -> dict:
     agent = f"gemini-lab-{run['id']}-{secrets.token_hex(4)}"
     issued = ask_broker("/mandates", {
         "agent": agent, "agent_key": (ROOT / f"secrets/{AGENT}.pub").read_text().strip(),
-        "companies": run["companies"], "actions": run["allowed"],
+        "companies": {company: run["allowed"] for company in run["companies"]},
         "expires_at": expires.strftime("%Y-%m-%dT%H:%M:%SZ"),
     })
     container = f"agent-mandate-lab-{run['id']}"

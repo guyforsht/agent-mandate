@@ -103,7 +103,7 @@ func post(b *broker, path, authorization, body string) *httptest.ResponseRecorde
 
 // issueBody builds a request. extra is added inside the JSON object, for bad cases.
 func issueBody(action string, lifetime time.Duration, extra string) string {
-	return fmt.Sprintf(`{"agent":"agent-1","agent_key":%q,"companies":["company-a"],"actions":[%q],"expires_at":%q%s}`,
+	return fmt.Sprintf(`{"agent":"agent-1","agent_key":%q,"companies":{"company-a":[%q]},"expires_at":%q%s}`,
 		mandate.FormatAgentKey(agentPublic), action, time.Now().Add(lifetime).Format(time.RFC3339), extra)
 }
 
@@ -160,6 +160,10 @@ func TestIssueRejects(t *testing.T) {
 		{"already expired", dana, issueBody("read_claim", -time.Hour, ""), 400},
 		{"no agent key", dana, strings.Replace(valid, `"agent_key":"`+mandate.FormatAgentKey(agentPublic)+`",`, "", 1), 400},
 		{"bad agent key", dana, strings.Replace(valid, mandate.FormatAgentKey(agentPublic), "AAAA", 1), 400},
+		{"company that is not in the policy", dana, strings.Replace(valid, "company-a", "company-z", 1), 400},
+		{"no actions at a company", dana, strings.Replace(valid, `["read_claim"]`, `[]`, 1), 400},
+		{"chooses the rule", dana, strings.Replace(valid, `["read_claim"]`, `{"read_claim":"allow"}`, 1), 400},
+		{"one list of actions, as before", dana, strings.Replace(valid, `{"company-a":["read_claim"]}`, `["company-a"],"actions":["read_claim"]`, 1), 400},
 		{"empty object", dana, `{}`, 400},
 		{"not JSON", dana, `hello`, 400},
 	}
@@ -180,5 +184,91 @@ func TestIssueRejects(t *testing.T) {
 				t.Error("a rejected request still returned a mandate")
 			}
 		})
+	}
+}
+
+// issueOverHTTP gives a mandate as a person does, so the broker adds the rules of the companies.
+func issueOverHTTP(t *testing.T, b *broker, companies string) (rec *httptest.ResponseRecorder, token string) {
+	t.Helper()
+	rec = post(b, "/mandates", "Bearer "+danaSecret, fmt.Sprintf(`{"agent":"agent-1","agent_key":%q,"companies":%s,"expires_at":%q}`,
+		mandate.FormatAgentKey(agentPublic), companies, time.Now().Add(time.Hour).Format(time.RFC3339)))
+	var issued issueResponse
+	if err := json.Unmarshal(rec.Body.Bytes(), &issued); err != nil {
+		t.Fatal(err)
+	}
+	return rec, issued.Mandate
+}
+
+// One mandate may allow an action at one company and not at the other.
+func TestActionsOfEachCompany(t *testing.T) {
+	b := newTestBroker(t)
+	companyA, companyB := &fakeCompany{}, &fakeCompany{}
+	b.companies = map[string]string{"company-a": startCompany(t, companyA), "company-b": startCompany(t, companyB)}
+	_, token := issueOverHTTP(t, b, `{"company-a":["read_claim","cancel_policy"],"company-b":["read_claim"]}`)
+
+	for path, want := range map[string]int{
+		"/companies/company-a/actions/cancel_policy": 200,
+		"/companies/company-b/actions/cancel_policy": 403,
+		"/companies/company-b/actions/read_claim":    200,
+	} {
+		wantAnswer(t, post(b, path, "Bearer "+token, ""), want, "")
+	}
+	if len(companyA.paths) != 1 || len(companyB.paths) != 1 {
+		t.Errorf("company-a got %v, company-b got %v", companyA.paths, companyB.paths)
+	}
+}
+
+// After the person signed, the company changes its rules. It can always become stricter, but it cannot
+// give the agent more than the person agreed to.
+func TestRulesChangeAfterSigning(t *testing.T) {
+	const allow, ask, deny = policy.Allow, policy.NeedsApproval, policy.Deny
+	tests := []struct {
+		name          string
+		before, after policy.Outcome
+		wantStatus    int
+	}{
+		{"still allows", allow, allow, 200},
+		{"still asks", ask, ask, 202},
+		{"becomes less strict", ask, allow, 202},
+		{"becomes stricter", allow, ask, 202},
+		{"stops offering it, was allowed", allow, deny, 403},
+		{"stops offering it, was asked", ask, deny, 403},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			b, company, _, _, _ := newAskingBroker(t)
+			b.policy = policy.Policy{"company-a": {"cancel_policy": tt.before}}
+			_, token := issueOverHTTP(t, b, `{"company-a":["cancel_policy"]}`)
+			b.policy = policy.Policy{"company-a": {"cancel_policy": tt.after}}
+
+			wantAnswer(t, post(b, cancelPath, "Bearer "+token, ""), tt.wantStatus, "")
+
+			if reached := len(company.paths) != 0; reached != (tt.wantStatus == 200) {
+				t.Errorf("the company got %v", company.paths)
+			}
+		})
+	}
+
+	// A new mandate gets the new rule.
+	b, _, _, _, _ := newAskingBroker(t)
+	b.policy = policy.Policy{"company-a": {"cancel_policy": allow}}
+	_, token := issueOverHTTP(t, b, `{"company-a":["cancel_policy"]}`)
+	wantAnswer(t, post(b, cancelPath, "Bearer "+token, ""), 200, "")
+}
+
+// The person must hear that the company does not offer an action, and not get a mandate without it.
+func TestIssueOnlyWhatTheCompanyOffers(t *testing.T) {
+	b := newTestBroker(t)
+	b.policy = policy.Policy{"company-a": {"read_claim": policy.Allow, "cancel_policy": policy.Deny}}
+	for _, companies := range []string{
+		`{"company-a":["read_claim","cancel_policy"]}`,
+		`{"company-a":["read_claim","update_address"]}`,
+		`{"company-a":["read_claim"],"company-b":["read_claim"]}`,
+	} {
+		rec, token := issueOverHTTP(t, b, companies)
+		wantAnswer(t, rec, 400, "does not offer")
+		if token != "" {
+			t.Errorf("%s: got a mandate", companies)
+		}
 	}
 }
