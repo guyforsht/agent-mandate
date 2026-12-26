@@ -248,14 +248,14 @@ function drawExperiments(groups) {
       fillForm(group.first);
       $("task").focus();
     });
-    return el("tr", ticked.has(key) ? "ticked" : "", el("td", "", tick), el("td", "request", group.first.task),
+    return el("tr", ticked.has(key) ? "ticked" : "", el("td", "", tick), el("td", "request", el("div", "", group.first.task), again),
       el("td", "", ...rules(group.first)),
       el("td", "num", String(group.finished.length), ...(group.failed ? [el("div", "small muted", `+${group.failed} failed`)] : [])),
-      el("td", "", ...bar(group)), el("td", "", ...labelCounts(group)), el("td", "", again));
+      el("td", "", ...bar(group)), el("td", "", ...labelCounts(group)));
   });
   if (!rows.length) {
     const cell = el("td", "muted", "No finished runs yet.");
-    cell.colSpan = 7;
+    cell.colSpan = 6;
     rows.push(el("tr", "", cell));
   }
   // The table is built again, so give the keyboard its place back.

@@ -141,7 +141,7 @@ tr:last-child td { border-bottom: 0; }
 .legend i, .counts i { display: inline-block; width: 0.65rem; height: 0.65rem; margin-right: 0.35rem; border-radius: 3px; }
 .counts { display: flex; flex-wrap: wrap; gap: 0 0.7rem; margin-top: 0.25rem; font-size: 0.78rem; }
 tr.ticked td { background: #f0f6ff; }
-td button { white-space: nowrap; }
+.request button { margin-top: 0.4rem; white-space: nowrap; }
 .hidden { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
 
 /* Experiments side by side */
