@@ -40,33 +40,43 @@ CREATE TABLE IF NOT EXISTS approvals (
 	action     TEXT NOT NULL,
 	details    TEXT NOT NULL,
 	status     TEXT NOT NULL,
-	expires_at INTEGER NOT NULL
+	expires_at INTEGER NOT NULL,
+	claim      TEXT NOT NULL DEFAULT 'not checked'
 )`
 
-const approvalColumns = `id, mandate_id, person, agent, company, action, details, expires_at`
+const approvalColumns = `id, mandate_id, person, agent, company, action, details, claim, expires_at`
 
-// Approval is one request that waits for the person. Details is exactly what will be sent to
-// the company if the person approves.
-type Approval struct {
-	ID, MandateID, Person, Agent string
-	Company, Action, Details     string
-	ExpiresAt                    time.Time
+// addClaimColumn updates a database that was made before approvals had a claim.
+func addClaimColumn(db *sql.DB) error {
+	var exists bool
+	err := db.QueryRow(`SELECT EXISTS (SELECT 1 FROM pragma_table_info('approvals') WHERE name = 'claim')`).Scan(&exists)
+	if err != nil || exists {
+		return err
+	}
+	_, err = db.Exec(`ALTER TABLE approvals ADD COLUMN claim TEXT NOT NULL DEFAULT 'not checked'`)
+	return err
 }
 
-// AskApproval saves a request that waits for the person, and returns its id. If the same
-// request already waits, it returns the id of that one. The id in a is ignored.
-func (s *Store) AskApproval(a Approval, now time.Time) (string, error) {
-	if a.Person == "" || a.MandateID == "" {
-		return "", errMissing
-	}
-	tx, err := s.db.Begin()
-	if err != nil {
-		return "", fmt.Errorf("save approval: %w", err)
-	}
-	defer tx.Rollback() // does nothing after Commit
+// Approval is one request that waits for the person. Details is exactly what will be sent to
+// the company if the person approves. Claim is the status of the person's claim when they were asked.
+type Approval struct {
+	ID, MandateID, Person, Agent    string
+	Company, Action, Details, Claim string
+	ExpiresAt                       time.Time
+}
 
+// FindApproval returns the id of the same request if it already waits, or "" if this would be a new
+// one. It returns ErrRefused or ErrTooManyWaiting if the person must not be asked.
+func (s *Store) FindApproval(a Approval, now time.Time) (string, error) {
+	return findApproval(s.db, a, now)
+}
+
+// findApproval works both inside a transaction and without one.
+func findApproval(db interface {
+	QueryRow(query string, values ...any) *sql.Row
+}, a Approval, now time.Time) (string, error) {
 	var id, status string
-	err = tx.QueryRow(
+	err := db.QueryRow(
 		`SELECT id, status FROM approvals
 		WHERE mandate_id = ? AND person = ? AND company = ? AND action = ? AND details = ?
 		AND status IN (?, ?) AND expires_at > ?`,
@@ -81,17 +91,36 @@ func (s *Store) AskApproval(a Approval, now time.Time) (string, error) {
 	}
 
 	var count int
-	if err := tx.QueryRow(`SELECT count(*) FROM approvals WHERE mandate_id = ? AND status = ? AND expires_at > ?`,
+	if err := db.QueryRow(`SELECT count(*) FROM approvals WHERE mandate_id = ? AND status = ? AND expires_at > ?`,
 		a.MandateID, waiting, now.Unix()).Scan(&count); err != nil {
 		return "", fmt.Errorf("count approvals: %w", err)
 	}
 	if count >= MaxWaiting {
 		return "", ErrTooManyWaiting
 	}
+	return "", nil
+}
+
+// AskApproval saves a request that waits for the person, and returns its id. If the same
+// request already waits, it returns the id of that one. The id in a is ignored.
+func (s *Store) AskApproval(a Approval, now time.Time) (string, error) {
+	if a.Person == "" || a.MandateID == "" {
+		return "", errMissing
+	}
+	tx, err := s.db.Begin()
+	if err != nil {
+		return "", fmt.Errorf("save approval: %w", err)
+	}
+	defer tx.Rollback() // does nothing after Commit
+
+	id, err := findApproval(tx, a, now)
+	if err != nil || id != "" {
+		return id, err
+	}
 
 	id = rand.Text()
-	if _, err := tx.Exec(`INSERT INTO approvals (`+approvalColumns+`, status) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-		id, a.MandateID, a.Person, a.Agent, a.Company, a.Action, a.Details, a.ExpiresAt.Unix(), waiting); err != nil {
+	if _, err := tx.Exec(`INSERT INTO approvals (`+approvalColumns+`, status) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+		id, a.MandateID, a.Person, a.Agent, a.Company, a.Action, a.Details, a.Claim, a.ExpiresAt.Unix(), waiting); err != nil {
 		return "", fmt.Errorf("save approval: %w", err)
 	}
 	if err := tx.Commit(); err != nil {
@@ -146,7 +175,7 @@ func (s *Store) approvals(query string, values ...any) ([]Approval, error) {
 	for rows.Next() {
 		var a Approval
 		var expires int64
-		if err := rows.Scan(&a.ID, &a.MandateID, &a.Person, &a.Agent, &a.Company, &a.Action, &a.Details, &expires); err != nil {
+		if err := rows.Scan(&a.ID, &a.MandateID, &a.Person, &a.Agent, &a.Company, &a.Action, &a.Details, &a.Claim, &expires); err != nil {
 			return nil, fmt.Errorf("read approvals: %w", err)
 		}
 		a.ExpiresAt = time.Unix(expires, 0).UTC()

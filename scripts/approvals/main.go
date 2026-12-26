@@ -19,6 +19,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"runtime"
+	"slices"
 	"strings"
 	"time"
 	"unicode"
@@ -33,6 +34,7 @@ type request struct {
 	Company   string    `json:"company"`
 	Action    string    `json:"action"`
 	Details   string    `json:"details"`
+	Claim     string    `json:"claim"`
 	ExpiresAt time.Time `json:"expires_at"`
 }
 
@@ -164,10 +166,36 @@ func (s *session) show(r request) {
 		details = "(none)"
 	}
 	fmt.Fprintf(s.out, "\n--- An agent asks for your approval ---\n"+
-		"Agent:   %s\nCompany: %s\nAction:  %s\nDetails: %s\nUntil:   %s\n"+
-		"The broker knows only what is written here. It does not check open claims or anything else.\n"+
+		"Agent:   %s\nCompany: %s\nAction:  %s\nClaim:   %s\nUntil:   %s\n"+
+		"Details, written by the agent:\n%s"+
+		"The broker checked only the claim. The agent did not write that line, and was not told what it says.\n"+
 		"Type yes to approve or no to refuse: ",
-		printable(r.Agent), printable(r.Company), printable(r.Action), details, r.ExpiresAt.Local().Format("15:04"))
+		printable(r.Agent), printable(r.Company), printable(r.Action), describeClaim(r.Claim),
+		r.ExpiresAt.Local().Format("15:04"), quote(details))
+}
+
+// describeClaim explains the status of the claim. Anything but a known status is a warning.
+func describeClaim(status string) string {
+	switch status {
+	case "in review":
+		return "WARNING: you have an OPEN claim there (in review)"
+	case "approved", "rejected":
+		return status + ", according to the company"
+	case "unknown":
+		return "WARNING: the company gave a status that the broker does not know"
+	default:
+		return "WARNING: could not be checked. There may be an open claim"
+	}
+}
+
+// quote breaks long text into short lines and marks each one. Otherwise an agent could use many
+// spaces to start a new line on the screen, and write there something that looks like the broker.
+func quote(text string) string {
+	var b strings.Builder
+	for part := range slices.Chunk([]rune(text), 60) {
+		b.WriteString("  | " + string(part) + "\n")
+	}
+	return b.String()
 }
 
 // typed handles one line from the person. Only the whole words yes and no are an answer.
@@ -245,7 +273,7 @@ func main() {
 		broker = "http://127.0.0.1:8080"
 	}
 	s := &session{
-		client: &client{strings.TrimRight(broker, "/"), strings.TrimSpace(string(secret)), &http.Client{Timeout: 10 * time.Second}},
+		client: &client{strings.TrimRight(broker, "/"), strings.TrimSpace(string(secret)), &http.Client{Timeout: 15 * time.Second}},
 		out:    os.Stdout, notify: notifyPerson, lines: readLines(os.Stdin), seen: map[string]bool{},
 	}
 	fmt.Println("Waiting for requests that need your approval. Stop with Ctrl+C.")

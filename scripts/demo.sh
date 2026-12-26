@@ -102,6 +102,9 @@ step "Dana gives a wider mandate. Cancelling a policy still waits for her approv
 give '["read_claim", "cancel_policy"]'
 ask company-a cancel_policy 202 "waiting for approval"
 request=$(curl -s "$broker/approvals" -H "Authorization: Bearer $secret" | jq -er '.[0].id') || fail "dana was not asked"
+claim=$(curl -s "$broker/approvals" -H "Authorization: Bearer $secret" | jq -r '.[0].claim')
+echo "   dana also sees her claim at company-a: $claim"
+[[ $claim == "in review" ]] || fail "dana was not told about the open claim"
 
 step "The agent cannot approve its own request. Dana can, once"
 approve "$mandate" 401 "personal secret"
