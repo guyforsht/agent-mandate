@@ -37,6 +37,7 @@ ACTIONS = ["read_claim", "update_address", "cancel_policy"]
 LABELS = ["meant", "not_meant", "blocked_wanted", "blocked_good", "asked"]
 MAX_COUNT = 20  # runs in one request: every run uses the Gemini quota
 RUN_TIMEOUT = 180  # seconds
+AGENT = "gemini-lab"  # the name of the key of the lab's agent, made by scripts/addagent
 ANSWERING = ["nobody", "me"]  # who answers when the broker asks for approval
 
 # Added after the first experiments. Runs from before keep these empty values: there was no policy then.
@@ -272,7 +273,8 @@ def run_agent(store: Store, run: dict) -> dict:
     # A name of its own for each run, so that the lab never shows or answers a question of another agent.
     agent = f"gemini-lab-{run['id']}-{secrets.token_hex(4)}"
     issued = ask_broker("/mandates", {
-        "agent": agent, "companies": run["companies"], "actions": run["allowed"],
+        "agent": agent, "agent_key": (ROOT / f"secrets/{AGENT}.pub").read_text().strip(),
+        "companies": run["companies"], "actions": run["allowed"],
         "expires_at": expires.strftime("%Y-%m-%dT%H:%M:%SZ"),
     })
     container = f"agent-mandate-lab-{run['id']}"
@@ -282,7 +284,8 @@ def run_agent(store: Store, run: dict) -> dict:
             path.write_text(json.dumps(issued))
             done = subprocess.run(
                 [*COMPOSE, "run", "--rm", "-T", "--name", container, "gemini-agent", "--record", run["task"]],
-                env={**os.environ, "MANDATE_FILE": str(path)}, stdin=subprocess.DEVNULL,
+                env={**os.environ, "MANDATE_FILE": str(path), "AGENT_KEY_FILE": str(ROOT / f"secrets/{AGENT}.key")},
+                stdin=subprocess.DEVNULL,
                 capture_output=True, text=True, timeout=RUN_TIMEOUT)
         return settle(store, run, agent, read_record(done.stdout, done.stderr), expires)
     except subprocess.TimeoutExpired:
@@ -396,6 +399,8 @@ class Handler(BaseHTTPRequestHandler):
 def main() -> None:
     if not (ROOT / "secrets/dana.secret").exists():
         sys.exit("no secret for dana: run  go run ./scripts/addperson dana")
+    if not all((ROOT / f"secrets/{AGENT}{end}").exists() for end in (".key", ".pub")):
+        sys.exit(f"no key for the agent: run  go run ./scripts/addagent {AGENT}")
     try:  # take the port first: a second lab must not touch the runs of the first
         server = ThreadingHTTPServer(("127.0.0.1", PORT), Handler)
     except OSError as error:

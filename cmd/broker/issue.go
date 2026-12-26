@@ -14,6 +14,7 @@ import (
 // issueRequest has no person field: the person comes only from the secret.
 type issueRequest struct {
 	Agent     string    `json:"agent"`
+	AgentKey  string    `json:"agent_key"` // the public key of the agent
 	Companies []string  `json:"companies"`
 	Actions   []string  `json:"actions"`
 	ExpiresAt time.Time `json:"expires_at"`
@@ -44,9 +45,16 @@ func (b *broker) handleIssue(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	agentKey, err := mandate.ParseAgentKey(req.AgentKey)
+	if err != nil {
+		b.refuse(w, http.StatusBadRequest, "issue", name, err.Error())
+		return
+	}
+
 	id, token, err := mandate.Issue(mandate.Mandate{
 		Person:    name,
 		Agent:     req.Agent,
+		AgentKey:  agentKey,
 		Companies: req.Companies,
 		Actions:   req.Actions,
 		ExpiresAt: req.ExpiresAt,

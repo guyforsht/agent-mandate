@@ -14,7 +14,7 @@ from http.server import BaseHTTPRequestHandler, HTTPServer
 import gemini_agent
 from broker_client import Answer, BrokerClient
 from gemini_agent import GeminiModel, ModelError
-from test_agents import FakeBroker
+from test_agents import FakeBroker, fake_sign
 
 
 def call(name, **arguments):
@@ -48,7 +48,7 @@ def serve(test, handler):
 class RunTest(unittest.TestCase):
     def setUp(self):
         FakeBroker.seen = []
-        self.broker = BrokerClient(serve(self, FakeBroker), "the-mandate")
+        self.broker = BrokerClient(serve(self, FakeBroker), "the-mandate", fake_sign)
         self.output = io.StringIO()
 
     def run_agent(self, model):

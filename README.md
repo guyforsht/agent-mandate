@@ -18,8 +18,8 @@ and a company that wants to know what the person really allowed.
          (with a personal secret) │
                                   ▼
   agent ─────────────────────> broker ──────────────> company-a
-         request + mandate        │    only if        company-b
-                                  │    allowed
+         request + mandate,       │    only if        company-b
+         signed by the agent      │    allowed
                                   ▼                   (private network,
                        SQLite: revokes, approvals,     only the broker
                        audit log                       can reach it)
@@ -28,12 +28,13 @@ and a company that wants to know what the person really allowed.
 For every request, the broker checks in this order:
 
 1. The signature is real, and the mandate has not changed or expired. The whole request must arrive first.
-2. The person has not revoked it.
-3. It allows this action at this company.
-4. The policy file, [policy.json](policy.json), allows the action, asks for approval, or denies it.
-5. The request has only the details that this action needs. `update_address` needs an address, and the
+2. The agent that the mandate names signed this request, less than a minute ago, and it is the first time.
+3. The person has not revoked it.
+4. It allows this action at this company.
+5. The policy file, [policy.json](policy.json), allows the action, asks for approval, or denies it.
+6. The request has only the details that this action needs. `update_address` needs an address, and the
    other two need nothing.
-6. The decision is saved in the audit log.
+7. The decision is saved in the audit log.
 
 If any answer is no, or cannot be found out, the request is denied and never reaches the company.
 
@@ -44,7 +45,8 @@ an open claim, and shows the answer to the person, but not to the agent. After a
 request to the company itself. No answer within an hour means no.
 
 A mandate is a JWT signed with Ed25519. It says who gave it, to which agent, at which companies,
-for which actions, and until when. The companies know three actions: `read_claim`,
+for which actions, and until when. It also has the public key of the agent. The agent signs every
+request with its private key, so a copy of the mandate alone is useless. The companies know three actions: `read_claim`,
 `update_address` and `cancel_policy`.
 
 ## Run the demo
@@ -63,11 +65,13 @@ database, and deletes them at the end.
 
 ## Try it by hand
 
-Create a signing key and a secret for a person named dana. Git ignores both.
+Create a signing key, a secret for a person named dana, and a key pair for an agent. Git ignores the
+folders with all of them.
 
 ```bash
 go run ./scripts/genkey
 go run ./scripts/addperson dana
+go run ./scripts/addagent agent-1
 ```
 
 Start the broker and the two companies:
@@ -79,23 +83,28 @@ docker compose -f deploy/compose/compose.yaml up -d --build
 The broker gets its own copy of the key files when it starts. After you add another person, run
 this command again with `--force-recreate`.
 
-Dana gives an agent a mandate for one hour:
+Dana gives an agent a mandate for one hour, with the public key of the agent:
 
 ```bash
-jq -n '{agent: "agent-1", companies: ["company-a", "company-b"], actions: ["read_claim"],
+jq -n --rawfile key secrets/agent-1.pub '{agent: "agent-1", agent_key: ($key | rtrimstr("\n")), companies: ["company-a", "company-b"], actions: ["read_claim"],
         expires_at: (now + 3600 | todate)}' |
   curl -s localhost:8080/mandates -H "Authorization: Bearer $(cat secrets/dana.secret)" -d @- \
   > secrets/mandate.json
 ```
 
-The agent uses it:
+The agent uses it. `agentsign` signs this one request, and the proof works once and for one minute:
 
 ```bash
-curl -s -X POST localhost:8080/companies/company-a/actions/read_claim \
-  -H "Authorization: Bearer $(jq -r .mandate secrets/mandate.json)"
+path=/companies/company-a/actions/read_claim
+proof=$(go run ./cmd/agentsign secrets/agent-1.key secrets/mandate.json POST $path </dev/null)
+curl -s -X POST localhost:8080$path \
+  -H "Authorization: Bearer $(jq -r .mandate secrets/mandate.json)" -H "Agent-Proof: $proof"
 ```
 
-Dana revokes it. After this, the request above is denied at both companies.
+Without the second header, or with the same proof again, the answer is a 403. A request with details needs
+the same text in `curl -d` and as the input of `agentsign`.
+
+Dana revokes it. After this, a new request like the one above is denied at both companies.
 
 ```bash
 curl -s -X POST "localhost:8080/mandates/$(jq -r .id secrets/mandate.json)/revoke" \
@@ -134,8 +143,8 @@ docker compose -f deploy/compose/compose.yaml run --rm --build gemini-agent \
   "I moved to 5 New Street, please sort out my insurance"
 ```
 
-The model never sees the mandate. The code that runs its tools adds it. The container has no
-signing key and no personal secret, cannot change its own files, and cannot reach the companies.
+The model never sees the mandate or the agent's key. The code that runs its tools adds the mandate and
+the proof. The container has no broker signing key and no personal secret, cannot change its own files, and cannot reach the companies.
 
 ### The lab
 
@@ -150,6 +159,7 @@ person meant. To explore the runs:
 - **"Use again"** copies an experiment to the form, to run it again or to change one thing.
 
 ```bash
+go run ./scripts/addagent gemini-lab   # once
 python3 lab/server.py
 ```
 
@@ -224,7 +234,8 @@ run it. The same commands work again for a new mandate.
 
 ```bash
 kubectl -n agent-mandate delete secret mandate --ignore-not-found
-kubectl -n agent-mandate create secret generic mandate --from-file=secrets/mandate.json
+kubectl -n agent-mandate create secret generic mandate \
+  --from-file=secrets/mandate.json --from-file=agent.key=secrets/agent-1.key
 kubectl replace --force -f deploy/k8s/agents/scripted-agent.yaml
 kubectl -n agent-mandate wait --for=condition=Complete job/scripted-agent --timeout=60s
 kubectl -n agent-mandate logs job/scripted-agent
@@ -268,6 +279,7 @@ and then revoked mandates that have not expired work again.
 | The customer comes from the signed mandate | An agent cannot ask about someone else | An agent acts for one person per mandate |
 | Companies do not check mandates | They stay simple, and there is one place to check | They must be reachable only from the broker |
 | Ask the person before an action with a high price | A broad mandate or a tricked agent cannot do it alone | The person must be there, and must read before saying yes |
+| The agent signs every request with its own key | A copy of the mandate alone is useless | Every agent has a key to guard, and its clock must be right |
 | A mandate lives for 30 days at most | Limits a mistake or a theft | Long tasks need a new mandate |
 | SQLite inside the broker | One file, no other service to protect | One broker only |
 
@@ -296,9 +308,17 @@ A second round of attacks came after the approvals were added. Nine more things 
 a mandate that was revoked while a slow request was arriving still worked, and one company could reach the
 other without a mandate. The broker now checks the details of every action. See attempt 8 there.
 
+A stolen mandate worked in the table above. Later each mandate was tied to a key of its agent, and the same
+theft was tried again: a copy of the mandate alone was denied, and a thief who also had the key still got in. See
+attempt 11 there.
+
 ## What it does not solve
 
-- **A stolen mandate works.** Whoever holds it can use it, until it expires or is revoked.
+- **A thief with the mandate and the agent's key is the agent.** Both are in the agent's container, so
+  whoever breaks into it gets both. They work until the mandate expires or is revoked. The key helps when only
+  the mandate leaks, or a request is copied on the way.
+- **A thief on the way can still read, and can stop a request.** There is no HTTPS. They cannot change a
+  request or send it twice.
 - **Allowed is not the same as intended.** The broker sees that `update_address` is allowed. It
   does not know whether this is the address that the person meant. This is the open question of
   the project.
@@ -332,6 +352,7 @@ other without a mandate. The broker now checks the details of every action. See 
 - [x] Agents in Python: a scripted one, and one that uses Gemini
 - [x] Kubernetes on minikube, to demonstrate isolation
 - [x] A policy file, and approval by the person for some actions
+- [x] A key for each agent, so that a stolen mandate alone does not work
 - [x] Seven attempts to break it, with the results in [docs/findings.md](docs/findings.md)
 
 ## Where things are
@@ -339,12 +360,15 @@ other without a mandate. The broker now checks the details of every action. See 
 | Path | What is in it |
 | --- | --- |
 | `internal/mandate/` | The core: issue, sign, verify and decide |
+| `internal/proof/` | The signature of an agent on one request. The agent and the broker both use it |
+| `internal/keyfile/` | Creates and loads a private key |
 | `internal/policy/`, `policy.json` | The rules for every mandate, and how they combine with one |
 | `internal/store/`, `internal/audit/` | The database and the audit log |
 | `internal/person/` | Recognizes a person by their secret |
 | `cmd/broker/`, `cmd/company/` | The two programs |
+| `cmd/agentsign/` | Runs next to an agent and signs its requests |
 | `deploy/compose/` | Dockerfiles, Compose file and the invented customers |
 | `deploy/k8s/` | The same system in Kubernetes, with the network rules |
-| `agents/` | The two agents, and the code that adds the mandate to each request |
+| `agents/` | The two agents, and the code that adds the mandate and the proof to each request |
 | `lab/` | A local page to run the Gemini agent and label what it did |
 | `scripts/` | The demo, the tools that create a key and a secret, and the program that asks for approval |

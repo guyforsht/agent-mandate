@@ -78,8 +78,8 @@ func TestLargeBodyIsLoggedAsDeny(t *testing.T) {
 func TestRevokedWhileTheBodyArrives(t *testing.T) {
 	b, company, _, id, token := newAskingBroker(t)
 	body, agent := io.Pipe()
-	req := httptest.NewRequest("POST", readPath, body)
-	req.Header.Set("Authorization", "Bearer "+token)
+	req := newAgentRequest(readPath, "Bearer "+token, "{}")
+	req.Body = body // the same text, but slowly
 	rec := httptest.NewRecorder()
 	done := make(chan bool)
 	go func() { b.routes().ServeHTTP(rec, req); close(done) }()

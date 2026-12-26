@@ -6,6 +6,7 @@ import (
 	"path/filepath"
 	"sync"
 	"testing"
+	"time"
 )
 
 func open(t *testing.T, path string) *Store {
@@ -64,6 +65,47 @@ func TestRevokeSurvivesRestart(t *testing.T) {
 	after := open(t, path)
 	checkRevoked(t, after, "dana", "m-1", true)
 	checkRevoked(t, after, "dana", "m-2", false)
+}
+
+// Someone who recorded a request must not be able to send it again after the broker restarts.
+func TestUseProof(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "broker.db")
+	s := open(t, path)
+	use := func(mandate, id string, until time.Time, want bool) {
+		t.Helper()
+		if got, err := s.UseProof(mandate, id, until); err != nil || got != want {
+			t.Errorf("UseProof(%q, %q) = %v, %v, want %v", mandate, id, got, err, want)
+		}
+	}
+	later := time.Now().Add(time.Minute)
+	use("m-1", "p-1", later, true)
+	use("m-1", "p-1", later, false)
+	use("m-1", "p-2", later, true)
+	use("m-2", "p-1", later, true) // another mandate has its own ids
+
+	s.Close()
+	s = open(t, path)
+	use("m-1", "p-1", later, false)
+
+	// Old ids are deleted, and the others stay.
+	use("m-1", "p-old", time.Now().Add(-time.Minute), true)
+	use("m-1", "p-3", later, true)
+	var rows int
+	if err := s.db.QueryRow(`SELECT count(*) FROM used_proofs`).Scan(&rows); err != nil || rows != 4 {
+		t.Errorf("%d rows, %v, want 4", rows, err)
+	}
+	use("m-1", "p-1", later, false)
+
+	if _, err := s.UseProof("", "p", later); err == nil {
+		t.Error("no mandate id: no error")
+	}
+	if _, err := s.UseProof("m-1", "", later); err == nil {
+		t.Error("no proof id: no error")
+	}
+	s.Close()
+	if _, err := s.UseProof("m-1", "p-9", later); err == nil {
+		t.Error("closed database: no error")
+	}
 }
 
 func TestMissingValues(t *testing.T) {

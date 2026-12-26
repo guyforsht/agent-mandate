@@ -26,6 +26,7 @@ spec:
           env:
             - { name: BROKER_URL, value: "http://broker:8080" }
             - { name: MANDATE_FILE, value: /mandate/mandate.json }
+            - { name: AGENT_KEY_FILE, value: /mandate/agent.key }
             - name: GEMINI_API_KEY
               valueFrom: { secretKeyRef: { name: gemini, key: GEMINI_API_KEY } }
           resources:

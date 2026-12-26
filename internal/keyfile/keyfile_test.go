@@ -1,4 +1,4 @@
-package main
+package keyfile
 
 import (
 	"crypto/ecdsa"
@@ -22,9 +22,9 @@ func TestLoadKey(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	got, err := loadKey(writeFile(t, toPEM(t, want)))
+	got, err := Load(writeFile(t, toPEM(t, want)))
 	if err != nil {
-		t.Fatalf("loadKey: %v", err)
+		t.Fatalf("Load: %v", err)
 	}
 	if !got.Equal(want) {
 		t.Error("loaded a different key")
@@ -38,8 +38,8 @@ func TestLoadKey(t *testing.T) {
 	}
 	for name, path := range bad {
 		t.Run(name, func(t *testing.T) {
-			if _, err := loadKey(path); err == nil {
-				t.Error("loadKey returned no error")
+			if _, err := Load(path); err == nil {
+				t.Error("Load returned no error")
 			}
 		})
 	}

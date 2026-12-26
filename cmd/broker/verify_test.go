@@ -31,6 +31,7 @@ func TestVerifyEndpoint(t *testing.T) {
 			ID:        id,
 			Person:    "dana",
 			Agent:     "agent-1",
+			AgentKey:  agentPublic,
 			Companies: []string{"company-a"},
 			Actions:   []string{"read_claim"},
 			ExpiresAt: time.Now().Add(time.Hour),
@@ -62,7 +63,7 @@ func TestVerifyEndpoint(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			rec := httptest.NewRecorder()
-			routes.ServeHTTP(rec, httptest.NewRequest("POST", "/verify", strings.NewReader(tt.body)))
+			routes.ServeHTTP(rec, newAgentRequest("/verify", "", tt.body))
 
 			if rec.Code != tt.wantStatus {
 				t.Errorf("status = %d, want %d", rec.Code, tt.wantStatus)

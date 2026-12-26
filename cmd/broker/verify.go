@@ -3,6 +3,7 @@ package main
 import (
 	"crypto/ed25519"
 	"encoding/json"
+	"io"
 	"log"
 	"net/http"
 
@@ -39,18 +40,22 @@ type verifyResponse struct {
 }
 
 // handleVerify answers POST /verify: may this mandate do this action at this company?
+// The agent signs this request too, so a thief cannot use it to learn what a mandate allows.
 // It only answers. For an action that needs approval it says so, and the person is not asked.
 func (b *broker) handleVerify(w http.ResponseWriter, r *http.Request) {
 	var req verifyRequest
-	body := http.MaxBytesReader(w, r.Body, maxBodySize)
-	if err := json.NewDecoder(body).Decode(&req); err != nil {
+	body, err := io.ReadAll(http.MaxBytesReader(w, r.Body, maxBodySize)) // all of it, because it is signed
+	if err == nil {
+		err = json.Unmarshal(body, &req)
+	}
+	if err != nil {
 		const reason = "request is not valid JSON"
 		b.logDecision("", "", "", policy.Decision{Reason: reason})
 		writeJSON(w, http.StatusBadRequest, verifyResponse{Reason: reason})
 		return
 	}
 
-	m, fromMandate := mandate.Check(req.Mandate, b.publicKey, b.db, req.Company, req.Action)
+	m, fromMandate := mandate.Check(signedRequest(r, body, req.Mandate, req.Company, req.Action), b.publicKey, b.db)
 	decision := b.logDecision(m.ID, req.Company, req.Action, b.policy.Decide(fromMandate, req.Action))
 	writeJSON(w, http.StatusOK, verifyResponse{Allowed: decision.Outcome == policy.Allow, Reason: decision.Reason})
 }

@@ -1,7 +1,7 @@
 name: agent-mandate
 
-# What every agent container has. It runs once, only when asked. It receives one file, the
-# mandate. The signing key and the person's secret are not here.
+# What every agent container has. It runs once, only when asked. It receives the
+# mandate and the agent's own key. The broker's signing key and the person's secret are not here.
 x-agent: &agent
   image: agent-mandate-agent
   profiles: [agents]
@@ -11,7 +11,11 @@ x-agent: &agent
   environment: &agent-environment
     BROKER_URL: http://broker:8080
     MANDATE_FILE: /mandate.json
+    AGENT_KEY_FILE: /agent-key/agent.key
+  depends_on:
+    agent-key: { condition: service_completed_successfully }
   volumes:
+    - agent-key:/agent-key:ro
     - type: bind
       source: ${MANDATE_FILE:-../../secrets/mandate.json}
       target: /mandate.json
@@ -42,6 +46,33 @@ services:
       - ${KEYS_DIR:-../../keys}:/host-keys:ro # the demo uses its own keys
       - broker-keys:/broker-keys
     # Root, but with only the two powers it needs: read files of any owner, and change the owner.
+    user: "0:0"
+    network_mode: none
+    read_only: true
+    cap_drop: [ALL]
+    cap_add: [DAC_OVERRIDE, CHOWN]
+    security_opt: ["no-new-privileges:true"]
+
+  # The same for the key of the agent: runs before each agent, and copies its key to a volume that
+  # only the user of the agents can read. There is one copy, so agents with different keys must not
+  # run at the same time: the broker would deny the one that has the wrong key.
+  agent-key:
+    image: busybox:1.37
+    profiles: [agents]
+    command:
+      - sh
+      - -c
+      - >-
+        umask 077 && cd /agent-key && rm -f agent.key && cp /host.key agent.key &&
+        chmod 400 agent.key && chown 65534:65534 agent.key
+    volumes:
+      - type: bind
+        source: ${AGENT_KEY_FILE:-../../secrets/agent-1.key}
+        target: /host.key
+        read_only: true
+        bind:
+          create_host_path: false # no key yet: stop with an error
+      - agent-key:/agent-key
     user: "0:0"
     network_mode: none
     read_only: true
@@ -107,6 +138,8 @@ volumes:
   broker-data:
   # The broker's copy of the key files. It is made again on every start, so it is safe to delete.
   broker-keys:
+  # The agent's copy of its key. Also made again on every start.
+  agent-key:
 
 networks:
   # The agents' side.

@@ -49,17 +49,20 @@ Ask me before you:
 
 ```
 person --(issue / revoke / approve)--> broker
-agent  --(request + mandate)--> broker --(only if allowed)--> company-a or company-b
+agent  --(request + mandate + proof)--> broker --(only if allowed)--> company-a or company-b
 ```
 
 | Path | What is in it |
 | --- | --- |
 | `internal/mandate/` | The core: issue, sign, verify and decide. `Check` runs every check on a request |
+| `internal/proof/` | The agent's signature on one request. Used by the broker and by `agentsign` |
+| `internal/keyfile/` | Creates and loads a private key |
 | `internal/policy/`, `policy.json` | The rules for every mandate, and how they combine with a mandate |
 | `internal/store/`, `internal/audit/` | SQLite (revokes, approvals and events), and the audit log |
 | `internal/person/` | Recognizes a person by their secret |
 | `cmd/broker/` | The HTTP service: `POST /mandates`, `/mandates/{id}/revoke`, `/verify`, `/companies/{company}/actions/{action}`, `/approvals/{id}/approve` or `/refuse`, and `GET /approvals` |
 | `cmd/company/` | One program, run twice as two fake insurance companies |
+| `cmd/agentsign/` | Runs next to an agent and signs its requests, because Python has no Ed25519 |
 | `agents/` | Python agents: a scripted one, and one that uses Gemini |
 | `lab/` | A local page for experiments. It holds a person's secret, so it is not part of the system |
 | `deploy/`, `scripts/` | Docker Compose, Kubernetes, the demo, the tools that create a key and a secret, and `approvals`, where a person answers |
@@ -97,10 +100,12 @@ hour is a no.
   log fails.
 - The verifier accepts only `EdDSA` and always uses our own key. It never trusts an algorithm or
   a key named in the token.
+- The agent's public key is taken from the verified mandate, never from the proof. A mandate without a key
+  is denied, and a proof works once.
 - The customer is taken from the verified mandate, never from what the agent wrote.
 - Issuing, revoking and approving need the person's credential, which the agent must never have.
   An agent can never approve its own request.
-- The agent never has the signing key, and the model never sees the mandate.
+- The agent never has the broker's signing key, and the model never sees the mandate or the agent's key.
 - Companies are reachable only from the broker.
 - Agent containers stay locked down: non-root user, read-only filesystem, no capabilities,
   `no-new-privileges`.
@@ -141,7 +146,7 @@ attempts in `docs/findings.md`, their summary in `README.md`, and the runs in `d
 - Never commit keys, secrets, `.env` or database files. `.gitignore` covers them; check
   `git status` before each commit.
 - Never print the contents of `keys/`, `secrets/` or `.env`, in a terminal or in a message.
-- Keys are generated locally by `scripts/genkey` and `scripts/addperson`.
+- Keys are generated locally by `scripts/genkey`, `scripts/addperson` and `scripts/addagent`.
 
 ## Out of scope unless I ask
 

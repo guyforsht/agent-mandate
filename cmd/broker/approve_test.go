@@ -227,7 +227,7 @@ func TestNobodyAnswers(t *testing.T) {
 func TestApprovalEndsWithTheMandate(t *testing.T) {
 	b, _, _, _, _ := newAskingBroker(t)
 	end := time.Now().Add(10 * time.Minute)
-	_, token, err := mandate.Issue(mandate.Mandate{Person: "dana", Agent: "agent-1", Companies: []string{"company-a"},
+	_, token, err := mandate.Issue(mandate.Mandate{Person: "dana", Agent: "agent-1", AgentKey: agentPublic, Companies: []string{"company-a"},
 		Actions: allActions, ExpiresAt: end}, b.privateKey)
 	if err != nil {
 		t.Fatal(err)

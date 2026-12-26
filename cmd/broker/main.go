@@ -16,6 +16,7 @@ import (
 	"time"
 
 	"agent-mandate/internal/audit"
+	"agent-mandate/internal/keyfile"
 	"agent-mandate/internal/person"
 	"agent-mandate/internal/policy"
 	"agent-mandate/internal/store"
@@ -65,7 +66,7 @@ func openStore(path string) (*store.Store, error) {
 }
 
 func main() {
-	privateKey, err := loadKey(keyPath)
+	privateKey, err := keyfile.Load(keyPath)
 	if err != nil {
 		log.Fatal(err)
 	}

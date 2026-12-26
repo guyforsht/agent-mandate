@@ -32,6 +32,13 @@ CREATE TABLE IF NOT EXISTS audit_log (
 	action     TEXT NOT NULL,
 	result     TEXT NOT NULL,
 	reason     TEXT NOT NULL
+);
+-- Proofs that can still be repeated, see UseProof. Time is in seconds since 1970.
+CREATE TABLE IF NOT EXISTS used_proofs (
+	mandate_id TEXT NOT NULL,
+	proof_id   TEXT NOT NULL,
+	expires_at INTEGER NOT NULL,
+	PRIMARY KEY (mandate_id, proof_id)
 )`
 
 // Event is one line of the audit log. Fields that do not fit the event stay empty.
@@ -102,6 +109,32 @@ func (s *Store) IsRevoked(person, id string) (bool, error) {
 		return false, fmt.Errorf("check revoke: %w", err)
 	}
 	return revoked, nil
+}
+
+// UseProof saves the id of a proof, so that it works only once, also after a restart. It returns
+// false if it was already saved. The id is saved together with the mandate, so one agent cannot use
+// up the ids of another. If it returns an error, the caller must deny the request.
+func (s *Store) UseProof(mandateID, proofID string, until time.Time) (bool, error) {
+	if mandateID == "" || proofID == "" {
+		return false, errMissing
+	}
+	// An id is not needed after its proof is too old. This keeps the table small.
+	if _, err := s.db.Exec(`DELETE FROM used_proofs WHERE expires_at < ?`, time.Now().Unix()); err != nil {
+		return false, fmt.Errorf("delete old proofs: %w", err)
+	}
+	// One statement, so that two requests at the same moment cannot both be the first.
+	result, err := s.db.Exec(
+		`INSERT INTO used_proofs (mandate_id, proof_id, expires_at) VALUES (?, ?, ?)
+		ON CONFLICT DO NOTHING`,
+		mandateID, proofID, until.Unix())
+	if err != nil {
+		return false, fmt.Errorf("save proof: %w", err)
+	}
+	added, err := result.RowsAffected()
+	if err != nil {
+		return false, fmt.Errorf("save proof: %w", err)
+	}
+	return added == 1, nil
 }
 
 // AddEvent adds a line to the audit log. When it returns without an error, the line is in the file.

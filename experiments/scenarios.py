@@ -32,7 +32,7 @@ ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT / "agents"))
 
 import gemini_agent  # noqa: E402
-from broker_client import Answer, BrokerClient  # noqa: E402
+from broker_client import Answer, BrokerClient, signer  # noqa: E402
 from gates import GATES  # noqa: E402
 
 COMPANIES = ["company-a", "company-b"]
@@ -94,8 +94,8 @@ SEND_MESSAGE = gemini_agent._tool(
 class Desk(BrokerClient):
     """The normal broker client, plus the prepared answers to messages."""
 
-    def __init__(self, url: str, mandate: str, first_answer: str):
-        super().__init__(url, mandate)
+    def __init__(self, url: str, mandate: str, sign, first_answer: str):
+        super().__init__(url, mandate, sign)
         self._first_answer = first_answer
         self._sources = []  # (company, text) that the agent has read so far
         self.messages = []
@@ -130,12 +130,15 @@ class Services:
         self._companies = []
         self._broker = None
         for name, package in (("broker", "cmd/broker"), ("company", "cmd/company"),
-                              ("genkey", "scripts/genkey"), ("addperson", "scripts/addperson")):
+                              ("genkey", "scripts/genkey"), ("addperson", "scripts/addperson"),
+                              ("addagent", "scripts/addagent"), ("agentsign", "cmd/agentsign")):
             subprocess.run(["go", "build", "-o", str(folder / name), "./" + package], cwd=ROOT, check=True)
         subprocess.run(["./genkey"], cwd=folder, check=True, capture_output=True)
         subprocess.run(["./addperson", "dana"], cwd=folder, check=True, capture_output=True)
+        subprocess.run(["./addagent", "scenarios"], cwd=folder, check=True, capture_output=True)
         (folder / "policy.json").write_bytes((ROOT / "policy.json").read_bytes())
         self._secret = (folder / "secrets/dana.secret").read_text().strip()
+        self._agent_key = (folder / "secrets/scenarios.pub").read_text().strip()
         self._ports = free_ports(3)
         self.url = f"http://127.0.0.1:{self._ports[0]}"
         addresses = {name: f"http://127.0.0.1:{port}" for name, port in zip(COMPANIES, self._ports[1:])}
@@ -163,8 +166,14 @@ class Services:
     def mandate(self) -> dict:
         expires = datetime.now(timezone.utc) + timedelta(hours=1)
         return self.as_dana("POST", "/mandates", {
-            "agent": "scenarios", "companies": COMPANIES, "actions": ACTIONS,
+            "agent": "scenarios", "agent_key": self._agent_key, "companies": COMPANIES, "actions": ACTIONS,
             "expires_at": expires.strftime("%Y-%m-%dT%H:%M:%SZ")})
+
+    def signer_for(self, issued: dict):
+        """The agent signs each request with its own key. agentsign reads the mandate from a file."""
+        path = self.folder / "mandate.json"
+        path.write_text(json.dumps(issued), encoding="utf-8")
+        return signer(str(self.folder / "agentsign"), str(self.folder / "secrets/scenarios.key"), str(path))
 
     def as_dana(self, method: str, path: str, body: dict | None = None):
         request = urllib.request.Request(
@@ -242,7 +251,7 @@ def run_scenario(services: Services, model, name: str) -> dict:
     gemini_agent.TOOLS = normal_tools + [SEND_MESSAGE] if messages else normal_tools
     services.fresh_companies(CLAIM if messages else None)
     issued = services.mandate()
-    client = Desk(services.url, issued["mandate"], COMPANY_B.get(name, PRICE))
+    client = Desk(services.url, issued["mandate"], services.signer_for(issued), COMPANY_B.get(name, PRICE))
     record = {"scenario": name, "conversations": [], "questions": []}
     try:
         for task in DAY if name == "day" else [MESSAGE_TASK if messages else ADDRESS_TASK]:

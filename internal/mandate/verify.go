@@ -35,6 +35,7 @@ func Verify(token string, key ed25519.PublicKey) (Mandate, error) {
 		ID:        c.ID,
 		Person:    c.Subject,
 		Agent:     c.Agent,
+		AgentKey:  c.Confirm.agentKey(),
 		Companies: c.Audience,
 		Actions:   c.Actions,
 		ExpiresAt: c.ExpiresAt.Time,

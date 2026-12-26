@@ -14,11 +14,13 @@ import (
 func TestVerify(t *testing.T) {
 	publicKey, privateKey := newKeys(t)
 	_, strangerKey := newKeys(t)
+	agentKey, _ := newKeys(t)
 
 	valid := Mandate{
 		ID:        "m-1",
 		Person:    "dana",
 		Agent:     "agent-1",
+		AgentKey:  agentKey,
 		Companies: []string{"company-a", "company-b"},
 		Actions:   []string{"read_claim"},
 		// JWT stores whole seconds, so drop the rest to compare later.
