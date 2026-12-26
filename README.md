@@ -66,6 +66,9 @@ Start the broker and the two companies:
 docker compose -f deploy/compose/compose.yaml up -d --build
 ```
 
+The broker gets its own copy of the key files when it starts. After you add another person, run
+this command again with `--force-recreate`.
+
 Dana gives an agent a mandate for one hour:
 
 ```bash
@@ -140,6 +143,7 @@ Run the tests:
 go test ./...
 python3 -m unittest discover agents
 python3 -m unittest discover lab
+./scripts/test-keys.sh   # needs Docker
 ```
 
 ## Run it in Kubernetes
