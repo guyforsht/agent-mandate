@@ -106,8 +106,11 @@ flowchart LR
     b[company-b]
     person -- "secret: issue, revoke,<br/>approve" --> check
     agent -- "mandate and signature:<br/>ask for an action" --> check
+    check -. "answer" .-> agent
     check -- "only if allowed" --> a
     check -- "only if allowed" --> b
+    a -. "answer" .-> check
+    b -. "answer" .-> check
 ```
 
 What each part has matters more than what it does:
@@ -172,6 +175,45 @@ flowchart TD
 
 The first three questions are `Check` in `internal/mandate/check.go`. This is the core, and the
 file to read first.
+
+### The way back, and the next request
+
+One request is rarely the end. The agent reads the answer, decides what to do next, and asks again. Every step of this loop goes
+through the broker, in both directions, because the agent has no other way to a company.
+
+```mermaid
+sequenceDiagram
+    participant A as Agent
+    participant B as Broker
+    participant C as company-a
+    loop Until the agent has finished
+        A->>B: a request, with the mandate and a new signature
+        Note over B: All the checks above, from the start
+        alt allowed
+            B->>C: the action
+            C-->>B: the answer
+            Note over B: Passes it on. Does not judge what it says
+            B-->>A: the answer
+        else denied
+            B-->>A: 403 and the reason
+        else needs approval
+            B-->>A: 202, waiting for approval
+        end
+        Note over A: Reads the answer and decides what is next
+    end
+```
+
+- **Nothing is remembered in favour of the agent.** An allowed request does not make the next one easier. If the person
+  revokes in the middle, the next request is denied.
+- **The broker does not check what an answer says.** It only stops an answer with an impossible status, does not follow
+  a company that sends it to another address, and cuts an answer after 64 KB. A false answer, or an instruction hidden in one,
+  reaches the agent.
+- **The protection is on the next request.** An agent that believed a bad answer still gets only what the mandate and the
+  policy allow. See attempt 5 in [findings.md](findings.md).
+- **The log has the decision and not the answer.**
+- **After an approval the way back is different.** The answer goes to the person who approved, and the agent is not told, see section 6.
+- **The broker does not end the loop.** It only limits how fast one address can ask. Our Gemini agent stops itself after 10
+  turns, and another agent may not.
 
 ## 6. When the person has to approve
 
