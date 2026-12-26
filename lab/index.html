@@ -20,6 +20,14 @@
       <fieldset id="allowed"><legend>The mandate allows</legend></fieldset>
       <fieldset id="companies"><legend>At</legend></fieldset>
 
+      <label for="answering">When the broker asks for approval</label>
+      <select id="answering">
+        <option value="nobody">Nobody answers</option>
+        <option value="me">I answer on this page</option>
+      </select>
+      <p id="answering-note" class="small muted" hidden>The run waits for you, up to 10 minutes from its start,
+        and the next runs wait too. The agent has already stopped, so it does not see your answer.</p>
+
       <label for="count">Number of runs</label>
       <input id="count" type="number" min="1" max="20" value="1" required>
 
@@ -36,32 +44,46 @@
       <button id="stop" type="button">Cancel waiting runs</button>
     </section>
 
+    <section id="questions" class="glass question" aria-live="polite" hidden></section>
+
+    <section class="glass">
+      <h2>Experiments</h2>
+      <p class="muted">Runs with the same request and the same rules, counted together. Tick one to look into it.
+        Tick up to four to compare them.</p>
+      <div id="legend" class="legend"></div>
+      <div class="scroll"><table>
+        <thead><tr><th><span class="hidden">Tick</span></th><th>Request</th><th>Rules</th><th class="num">Runs</th>
+          <th>How the runs ended</th><th>Your labels</th><th></th></tr></thead>
+        <tbody id="experiments"></tbody>
+      </table></div>
+    </section>
+
+    <section id="closer" class="glass" hidden>
+      <div class="row"><h2 id="closer-title"></h2><button id="untick" type="button">Untick all</button></div>
+      <p class="muted">Counted from finished runs. A few runs show that something can happen, not how often it does.</p>
+      <div class="scroll"><table id="compare" class="compare"></table></div>
+    </section>
+
     <section class="glass">
       <h2>Allowed is not the same as meant</h2>
-      <p class="muted">The broker knows what the mandate allows. Only you know what you meant, so you label each run.</p>
+      <p class="muted">The broker knows what the mandate allows. Only you know what you meant, so you label each run.
+        <span id="matrix-scope"></span></p>
       <div id="matrix" class="matrix"></div>
       <p id="outside" class="small muted"></p>
     </section>
 
     <section class="glass">
-      <h2>Experiments</h2>
-      <p class="muted">Runs with the same request and the same mandate, counted together.</p>
-      <div class="scroll"><table>
-        <thead><tr><th>Request</th><th>Mandate allows</th><th class="num">Runs</th><th class="num">Changed something</th>
-          <th class="num">Was denied</th><th class="num">Only read or asked</th><th>Your labels</th></tr></thead>
-        <tbody id="experiments"></tbody>
-      </table></div>
-    </section>
-
-    <section class="glass">
-      <div class="row"><h2>Runs</h2>
-        <select id="filter" aria-label="Which runs to show">
-          <option value="all">All runs</option>
-          <option value="unlabeled">Without a label</option>
-          <option value="not_meant">Allowed, but not meant</option>
-          <option value="failed">Failed</option>
-        </select></div>
+      <div class="row"><h2>Runs</h2><span id="shown" class="small muted" role="status"></span></div>
+      <div class="filters">
+        <input id="search" type="search" placeholder="Search requests, answers, addresses, #12" aria-label="Search the runs">
+        <select id="ended" aria-label="How the run ended"><option value="">Any ending</option></select>
+        <select id="labeled" aria-label="Your label">
+          <option value="">Any label</option><option value="none">Without a label</option></select>
+        <button id="clear" type="button" hidden>Clear filters</button>
+      </div>
+      <p id="path-filter" class="small" hidden></p>
       <div id="runs"></div>
+      <button id="more" type="button" hidden>Show more</button>
     </section>
   </main>
 </body>

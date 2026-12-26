@@ -63,9 +63,10 @@ p { margin: 0.25rem 0 0.8rem; }
 form > label, legend { display: block; font-size: 0.8rem; font-weight: 600; color: var(--muted); margin: 0.7rem 0 0.3rem; padding: 0; }
 fieldset { border: 0; margin: 0.7rem 0 0; padding: 0; min-width: 0; }
 form > fieldset > legend { margin-top: 0; }
+.check small { margin-left: auto; color: var(--muted); }
 .check { display: flex; gap: 0.5rem; align-items: center; padding: 0.12rem 0; }
 input[type="checkbox"] { accent-color: var(--accent); width: 1rem; height: 1rem; }
-textarea, input[type="number"], select {
+textarea, input[type="number"], input[type="search"], select {
   font: inherit;
   color: inherit;
   background: rgba(255, 255, 255, 0.85);
@@ -74,6 +75,7 @@ textarea, input[type="number"], select {
   padding: 0.5rem 0.7rem;
 }
 textarea { width: 100%; resize: vertical; }
+form select { width: 100%; }
 input[type="number"] { width: 5.5rem; }
 
 button {
@@ -128,12 +130,50 @@ tr:last-child td { border-bottom: 0; }
 .badge.blue, .label.blue[aria-pressed="true"] { background: #e1ecff; color: #0a4fbf; }
 .badge.gray, .badge.plain, .label.gray[aria-pressed="true"] { background: #eceff4; color: #414b5e; }
 
+/* How the runs ended. These colors are only for the bars, and the counts are always written next to them. */
+.changed-fill { background: #257de0; }
+.approval-fill { background: #f47230; }
+.denied-fill { background: #00b894; }
+.read-fill { background: #f2a600; }
+.nothing-fill { background: #a9b0bd; }
+.bar { display: flex; gap: 2px; height: 0.7rem; min-width: 11rem; border-radius: 4px; overflow: hidden; }
+.legend { display: flex; flex-wrap: wrap; gap: 0.3rem 1rem; margin-bottom: 0.6rem; font-size: 0.8rem; }
+.legend i, .counts i { display: inline-block; width: 0.65rem; height: 0.65rem; margin-right: 0.35rem; border-radius: 3px; }
+.counts { display: flex; flex-wrap: wrap; gap: 0 0.7rem; margin-top: 0.25rem; font-size: 0.78rem; }
+tr.ticked td { background: #f0f6ff; }
+td button { white-space: nowrap; }
+.hidden { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+
+/* Experiments side by side */
+.compare th[scope="row"] { width: 13rem; vertical-align: top; }
+.compare thead th { min-width: 14rem; color: var(--ink); font-weight: 600; vertical-align: top; }
+.compare .differs th::after { content: " differs"; color: var(--accent); font-size: 0.75rem; }
+.paths { list-style: none; margin: 0; padding: 0; }
+.paths button { width: 100%; margin-bottom: 0.3rem; border-radius: 10px; text-align: left; white-space: normal; }
+.paths button[aria-pressed="true"] { border-color: var(--accent); background: #e1ecff; }
+
+/* A question from the broker */
+.question { border: 2px solid #fbb315; background: rgba(255, 251, 240, 0.9); }
+.question[hidden] { display: none; }
+.facts { display: grid; grid-template-columns: max-content minmax(0, 1fr); gap: 0.2rem 1rem; margin: 0.6rem 0; }
+.facts dt { color: var(--muted); }
+.facts dd { margin: 0; }
+.warning { color: #a3202f; font-weight: 600; }
+/* isolate: letters written from right to left must not move the words around them */
+.quote { display: block; padding: 0.4rem 0.7rem; border-left: 3px solid #c9d2e2; background: #fff; font-family: ui-monospace, Menlo, Consolas, monospace; font-size: 0.85rem; white-space: pre-wrap; overflow-wrap: anywhere; direction: ltr; unicode-bidi: isolate; }
+.approval { margin: 0.4rem 0; padding: 0.5rem 0.8rem; border-left: 3px solid #fbb315; background: #fffaf0; border-radius: 0 10px 10px 0; font-size: 0.88rem; overflow-wrap: anywhere; }
+.filters { display: flex; flex-wrap: wrap; gap: 0.5rem; margin-top: 0.6rem; }
+.filters input { flex: 1 1 14rem; }
+#more { display: block; margin: 0.9rem auto 0; }
+#more[hidden] { display: none; }
+
 /* One run */
 .card { background: #fff; border: 1px solid var(--line); border-radius: 14px; padding: 0.8rem 1rem; margin-top: 0.7rem; }
 .task { font-weight: 600; margin: 0.2rem 0 0.35rem; overflow-wrap: anywhere; }
 .actions { list-style: none; margin: 0.55rem 0; padding: 0; }
 .actions li { padding: 0.12rem 0; overflow-wrap: anywhere; }
 .actions .done b { color: #2f6b12; }
+.actions .waiting-for-approval b { color: #7d4b00; }
 .actions .denied b, .actions .failed b { color: #a3202f; }
 summary { cursor: pointer; color: var(--accent); font-size: 0.85rem; }
 .answer { white-space: pre-wrap; overflow-wrap: anywhere; margin: 0.4rem 0; padding: 0.7rem 0.9rem; background: #f7f8fa; border-radius: 10px; }
