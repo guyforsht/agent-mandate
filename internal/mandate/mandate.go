@@ -17,15 +17,26 @@ type Mandate struct {
 	Person    string            // who gave the permission
 	Agent     string            // which agent received it
 	AgentKey  ed25519.PublicKey // the agent must sign every request with the private half
-	Companies []string          // where it is valid
-	Actions   []string          // what is allowed; anything not listed is denied
+	Companies Companies         // what is allowed at each company; anything not listed is denied
 	ExpiresAt time.Time         // when it stops being valid
 }
 
+// Rule is what the person agreed to for one action at one company. An empty Rule means "no".
+type Rule string
+
+const (
+	Allow Rule = "allow" // the agent may do it alone
+	Ask   Rule = "ask"   // the person is asked every time
+)
+
+// Companies holds the rule of each action at each company. The rule is the one that the company had when
+// the person signed, so a company that becomes less strict later does not change what they agreed to.
+type Companies map[string]map[string]Rule
+
 // claims is the content of the JWT: the standard claims plus our own.
 type claims struct {
-	Agent   string   `json:"agent"`
-	Actions []string `json:"actions"`
+	Agent     string    `json:"agent"`
+	Companies Companies `json:"companies"`
 	// Names the agent's key. It is nil in a mandate from before there were agent keys.
 	Confirm *confirmation `json:"cnf,omitempty"`
 	jwt.RegisteredClaims
@@ -34,14 +45,13 @@ type claims struct {
 // toClaims maps a mandate to the claims that will be written in the JWT.
 func (m Mandate) toClaims() claims {
 	return claims{
-		Agent:   m.Agent,
-		Actions: m.Actions,
-		Confirm: confirm(m.AgentKey),
+		Agent:     m.Agent,
+		Companies: m.Companies,
+		Confirm:   confirm(m.AgentKey),
 		RegisteredClaims: jwt.RegisteredClaims{
 			Issuer:    issuer,
 			ID:        m.ID,
 			Subject:   m.Person,
-			Audience:  m.Companies,
 			ExpiresAt: jwt.NewNumericDate(m.ExpiresAt),
 		},
 	}

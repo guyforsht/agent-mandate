@@ -44,8 +44,9 @@ same rules: `read_claim` is allowed at once, and `update_address` and `cancel_po
 an open claim, and shows the answer to the person, but not to the agent. After a yes it sends the
 request to the company itself. No answer within an hour means no.
 
-A mandate is a JWT signed with Ed25519. It says who gave it, to which agent, at which companies,
-for which actions, and until when. It also has the public key of the agent. The agent signs every
+A mandate is a JWT signed with Ed25519. It says who gave it, to which agent, which actions at each
+company, and until when. The broker adds the rule that the company has for each action at that moment, so a company that
+becomes less strict later does not change what the person agreed to. A stricter rule works at once. It also has the public key of the agent. The agent signs every
 request with its private key, so a copy of the mandate alone is useless. The companies know three actions: `read_claim`,
 `update_address` and `cancel_policy`.
 
@@ -86,7 +87,8 @@ this command again with `--force-recreate`.
 Dana gives an agent a mandate for one hour, with the public key of the agent:
 
 ```bash
-jq -n --rawfile key secrets/agent-1.pub '{agent: "agent-1", agent_key: ($key | rtrimstr("\n")), companies: ["company-a", "company-b"], actions: ["read_claim"],
+jq -n --rawfile key secrets/agent-1.pub '{agent: "agent-1", agent_key: ($key | rtrimstr("\n")),
+        companies: {"company-a": ["read_claim"], "company-b": ["read_claim"]},
         expires_at: (now + 3600 | todate)}' |
   curl -s localhost:8080/mandates -H "Authorization: Bearer $(cat secrets/dana.secret)" -d @- \
   > secrets/mandate.json

@@ -193,3 +193,20 @@ broker. We did not let the broker fetch the rules from each company: that is clo
 company that does not answer, or that changes its rules in the middle. Price: we still write the file, so a company
 cannot change its own rules, and the same rule is written once for each company. Today both have the same rules, so
 experiments can still be compared.
+
+## A mandate holds the actions of each company, and the rule at the time of signing
+
+A mandate had one list of companies and one list of actions, so every action counted at every company. And when a
+company changed a rule from `ask` to `allow`, the agent could suddenly act alone with a mandate that was given when
+the company still asked. Now the mandate holds `companies: {"company-a": {"read_claim": "allow", "cancel_policy": "ask"}}`.
+
+- **The person chooses the actions, and the broker adds the rule** from `policy.json`. The person cannot choose the rule,
+  so a mandate still cannot skip the approval step. An action that the company does not offer is refused when the mandate is made.
+- **The stricter of the two rules wins,** the one in the mandate and the one in the file now. So a stricter rule works
+  at once, and a less strict one only for new mandates.
+- **The list of companies is no longer in the JWT field `aud`.** Two lists could disagree.
+
+We did not save the version of the policy in the mandate and look up the old rules: then the broker must keep every old
+file, and a lost file is one more way to fail. Price: every old mandate is denied and has to be given again, the
+request to `POST /mandates` changed, and a mandate is longer. After a company becomes less strict, the person has to
+give a new mandate to be asked less.

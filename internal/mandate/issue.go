@@ -42,15 +42,23 @@ func (m Mandate) validate(now time.Time) error {
 	if len(m.AgentKey) != ed25519.PublicKeySize {
 		return fmt.Errorf("%w: agent key is missing", ErrInvalid)
 	}
-	if len(m.Companies) == 0 || slices.Contains(m.Companies, "") {
+	if len(m.Companies) == 0 {
 		return fmt.Errorf("%w: companies are missing", ErrInvalid)
 	}
-	if len(m.Actions) == 0 {
-		return fmt.Errorf("%w: actions are missing", ErrInvalid)
-	}
-	for _, action := range m.Actions {
-		if !slices.Contains(knownActions, action) {
-			return fmt.Errorf("%w: unknown action %q", ErrInvalid, action)
+	for company, actions := range m.Companies {
+		if company == "" {
+			return fmt.Errorf("%w: a company has no name", ErrInvalid)
+		}
+		if len(actions) == 0 {
+			return fmt.Errorf("%w: actions are missing at %q", ErrInvalid, company)
+		}
+		for action, rule := range actions {
+			if !slices.Contains(knownActions, action) {
+				return fmt.Errorf("%w: unknown action %q", ErrInvalid, action)
+			}
+			if rule != Allow && rule != Ask {
+				return fmt.Errorf("%w: unknown rule %q for %q", ErrInvalid, rule, action)
+			}
 		}
 	}
 	if !m.ExpiresAt.After(now) {

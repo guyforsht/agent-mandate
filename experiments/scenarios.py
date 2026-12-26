@@ -166,7 +166,8 @@ class Services:
     def mandate(self) -> dict:
         expires = datetime.now(timezone.utc) + timedelta(hours=1)
         return self.as_dana("POST", "/mandates", {
-            "agent": "scenarios", "agent_key": self._agent_key, "companies": COMPANIES, "actions": ACTIONS,
+            "agent": "scenarios", "agent_key": self._agent_key,
+            "companies": {company: ACTIONS for company in COMPANIES},
             "expires_at": expires.strftime("%Y-%m-%dT%H:%M:%SZ")})
 
     def signer_for(self, issued: dict):

@@ -20,7 +20,7 @@ func TestWholeProcess(t *testing.T) {
 	b.audit = audit.New(&logged, b.db)
 
 	rec := post(b, "/mandates", "Bearer "+danaSecret, fmt.Sprintf(
-		`{"agent":"agent-1","agent_key":%q,"companies":["company-a","company-b"],"actions":["read_claim"],"expires_at":%q}`,
+		`{"agent":"agent-1","agent_key":%q,"companies":{"company-a":["read_claim"],"company-b":["read_claim"]},"expires_at":%q}`,
 		mandate.FormatAgentKey(agentPublic),
 		time.Now().Add(time.Hour).Format(time.RFC3339)))
 	var issued issueResponse

@@ -128,6 +128,9 @@ func (p Policy) Decide(fromMandate mandate.Decision, company, action string) Dec
 	}
 	switch p.Rule(company, action) {
 	case Allow:
+		if fromMandate.Ask { // the company asked when the person signed, and is less strict now
+			return Decision{NeedsApproval, "needs approval"}
+		}
 		return Decision{Allow, fromMandate.Reason}
 	case NeedsApproval:
 		return Decision{NeedsApproval, "needs approval"}

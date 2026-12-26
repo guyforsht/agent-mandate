@@ -47,11 +47,24 @@ func startCompany(t *testing.T, h http.Handler) string {
 	return server.URL
 }
 
-// issueFor returns the id and token of a mandate from dana.
+// allowed is the most that a mandate can say: these actions at all these companies, without asking.
+func allowed(companies, actions []string) mandate.Companies {
+	all := mandate.Companies{}
+	for _, company := range companies {
+		all[company] = map[string]mandate.Rule{}
+		for _, action := range actions {
+			all[company][action] = mandate.Allow
+		}
+	}
+	return all
+}
+
+// issueFor returns the id and token of a mandate from dana that never asks. So if a test expects a
+// question, it comes from the policy.
 func issueFor(t *testing.T, b *broker, companies, actions []string) (id, token string) {
 	t.Helper()
 	id, token, err := mandate.Issue(mandate.Mandate{
-		Person: "dana", Agent: "agent-1", AgentKey: agentPublic, Companies: companies, Actions: actions,
+		Person: "dana", Agent: "agent-1", AgentKey: agentPublic, Companies: allowed(companies, actions),
 		ExpiresAt: time.Now().Add(time.Hour),
 	}, b.privateKey)
 	if err != nil {
