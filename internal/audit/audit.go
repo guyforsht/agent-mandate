@@ -6,6 +6,7 @@ import (
 	"io"
 	"log/slog"
 
+	"agent-mandate/internal/policy"
 	"agent-mandate/internal/store"
 )
 
@@ -25,17 +26,22 @@ func New(w io.Writer, db *store.Store) *Log {
 	return &Log{logger: slog.New(slog.NewJSONHandler(w, nil)), db: db}
 }
 
-// Decision records the answer to one request. The mandate id is empty if the token could
-// not be trusted.
-func (l *Log) Decision(mandateID, company, action string, allowed bool, reason string) error {
-	result := "deny"
-	if allowed {
-		result = "allow"
-	}
+// Decision records the answer to one request: allow, needs approval or deny. The mandate id is
+// empty if the token could not be trusted.
+func (l *Log) Decision(mandateID, company, action string, outcome policy.Outcome, reason string) error {
+	result := outcome.String()
 	mandateID, company, action = short(mandateID), short(company), short(action)
 	l.logger.Info("decision", "mandate_id", mandateID, "company", company, "action", action,
 		"result", result, "reason", reason)
 	return l.db.AddEvent(store.Event{Name: "decision", MandateID: mandateID, Company: company,
+		Action: action, Result: result, Reason: reason})
+}
+
+// Sent records what a company answered to a request that a person approved.
+func (l *Log) Sent(mandateID, company, action, result, reason string) error {
+	l.logger.Info("sent", "mandate_id", mandateID, "company", company, "action", action,
+		"result", result, "reason", reason)
+	return l.db.AddEvent(store.Event{Name: "sent", MandateID: mandateID, Company: company,
 		Action: action, Result: result, Reason: reason})
 }
 

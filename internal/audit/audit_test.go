@@ -11,6 +11,7 @@ import (
 	"testing"
 	"time"
 
+	"agent-mandate/internal/policy"
 	"agent-mandate/internal/store"
 )
 
@@ -38,9 +39,11 @@ func openStore(t *testing.T) *store.Store {
 }
 
 func TestDecision(t *testing.T) {
-	for allowed, result := range map[bool]string{true: "allow", false: "deny"} {
+	for outcome, result := range map[policy.Outcome]string{
+		policy.Allow: "allow", policy.NeedsApproval: "needs approval", policy.Deny: "deny",
+	} {
 		var buf bytes.Buffer
-		New(&buf, openStore(t)).Decision("m-1", "company-a", "read_claim", allowed, "some reason")
+		New(&buf, openStore(t)).Decision("m-1", "company-a", "read_claim", outcome, "some reason")
 
 		line := readLine(t, &buf)
 		want := map[string]string{
@@ -61,7 +64,7 @@ func TestDecision(t *testing.T) {
 func TestDecisionWithHostileText(t *testing.T) {
 	var buf bytes.Buffer
 	// A new line in the request must not create a second, fake line in the log.
-	New(&buf, openStore(t)).Decision("", strings.Repeat("a", 500), "x\n{\"result\":\"allow\"}", false, "no")
+	New(&buf, openStore(t)).Decision("", strings.Repeat("a", 500), "x\n{\"result\":\"allow\"}", policy.Deny, "no")
 
 	line := readLine(t, &buf)
 	if len(line["company"]) > maxValue+len("...") {
@@ -82,8 +85,8 @@ func TestEventsAreSaved(t *testing.T) {
 	l := New(io.Discard, s)
 	for _, err := range []error{
 		l.Issued("m-1", "dana", "agent-1"),
-		l.Decision("m-1", "company-a", "read_claim", true, "allowed"),
-		l.Decision("m-1", strings.Repeat("a", 500), "cancel_policy", false, "company not allowed"),
+		l.Decision("m-1", "company-a", "read_claim", policy.Allow, "allowed"),
+		l.Decision("m-1", strings.Repeat("a", 500), "cancel_policy", policy.Deny, "company not allowed"),
 		l.RevokeRequested("m-1", "dana"),
 		l.Refused("issue", "", "a valid personal secret is required"),
 	} {
@@ -133,7 +136,7 @@ func TestErrorWhenNotSaved(t *testing.T) {
 	l := New(io.Discard, s)
 	for name, err := range map[string]error{
 		"Issued":          l.Issued("m-1", "dana", "agent-1"),
-		"Decision":        l.Decision("m-1", "company-a", "read_claim", true, "allowed"),
+		"Decision":        l.Decision("m-1", "company-a", "read_claim", policy.Allow, "allowed"),
 		"RevokeRequested": l.RevokeRequested("m-1", "dana"),
 		"Refused":         l.Refused("issue", "", "no"),
 	} {

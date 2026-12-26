@@ -72,3 +72,30 @@ broker as root, or run it as the current user (the user is different on each com
 root in a cloud container). Tradeoff: a container with root rights runs for a moment, with no
 network, and a second copy of the key stays in a Docker volume until the volume is deleted.
 Look at this again if the broker moves to a real server: a secrets manager would hold the key.
+
+## The policy file and the mandate are both checked, and the stricter one wins
+
+The mandate says what one agent may do. `policy.json` says what happens with each action for every
+mandate: allow, ask or deny. An action that is not in the file is denied. A mandate cannot skip the
+approval, because then a stolen one could cancel a policy without the person knowing. Price: the
+person has to approve even when they were already sure.
+
+## The broker asks the person, and sends the approved request itself
+
+The agent does not carry the question, because a tricked agent could describe it wrongly. The broker
+shows the person the same text that the company will receive, and sends it once. If the broker stops in
+the middle, the request is not sent again, because doing nothing is safer than doing it twice.
+Before sending, it checks again that the mandate was not revoked. Price: the agent does not hear the
+result, and the broker now stores the details of a request, such as an address.
+
+## No answer within an hour is a no
+
+An agent can have 5 requests waiting for each mandate, and a request that was refused is not asked again
+during that hour. So an agent cannot win by asking until the person gives up. Price: a person who was
+away has to ask the agent to try again.
+
+## The question appears in a terminal on the person's computer
+
+It is free and sends nothing to another company. Price: nobody is told when the computer is off. A
+phone notification can be added later without changing the broker's rules, because the program only uses
+`GET /approvals` and the two answers.

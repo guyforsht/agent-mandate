@@ -23,7 +23,7 @@ func TestVerifyEndpoint(t *testing.T) {
 	if err := list.Revoke("dana", "m-revoked"); err != nil {
 		t.Fatalf("Revoke: %v", err)
 	}
-	routes := (&broker{publicKey: publicKey, db: list, audit: audit.New(io.Discard, list)}).routes()
+	routes := (&broker{publicKey: publicKey, db: list, audit: audit.New(io.Discard, list), policy: allowAll}).routes()
 
 	// body builds a request with a correctly signed mandate that allows only read_claim.
 	body := func(id, company, action string) string {

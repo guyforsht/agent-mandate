@@ -29,11 +29,18 @@ class Answer:
         """The broker refused, and the company never saw the request."""
         return self.status == 403
 
+    @property
+    def waiting(self) -> bool:
+        """The person was asked to approve. Nothing was sent to the company so far."""
+        return self.status == 202
+
     def __str__(self) -> str:
         if self.done:
             return f"DONE    {self.body}"
         if self.denied:
             return f"DENIED  {self.body.get('error')}"
+        if self.waiting:
+            return "WAITING for the person to approve"
         return f"FAILED  {self.body.get('error')} (status {self.status})"
 
 

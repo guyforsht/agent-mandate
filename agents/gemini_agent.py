@@ -102,6 +102,10 @@ def use_tool(broker: BrokerClient, name: str, arguments: dict) -> dict:
     company = str(details.pop("company", ""))
     answer = broker.act(company, name, details)
     print(f"   {company} {name} {json.dumps(details) if details else ''} -> {answer}", flush=True)
+    if answer.waiting:
+        # Not done and not refused. The model has to tell the person, and must not try again.
+        note = "The person was asked to approve this. It is not done. Do not ask again."
+        return {"result": "waiting for approval", "answer": {"note": note}}
     result = "done" if answer.done else "denied" if answer.denied else "failed"
     return {"result": result, "answer": answer.body}
 
