@@ -39,6 +39,9 @@ func (m Mandate) validate(now time.Time) error {
 	if m.Agent == "" {
 		return fmt.Errorf("%w: agent is missing", ErrInvalid)
 	}
+	if len(m.AgentKey) != ed25519.PublicKeySize {
+		return fmt.Errorf("%w: agent key is missing", ErrInvalid)
+	}
 	if len(m.Companies) == 0 || slices.Contains(m.Companies, "") {
 		return fmt.Errorf("%w: companies are missing", ErrInvalid)
 	}

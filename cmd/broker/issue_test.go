@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
+	"net/http"
 	"net/http/httptest"
 	"path/filepath"
 	"strings"
@@ -16,6 +17,7 @@ import (
 	"agent-mandate/internal/mandate"
 	"agent-mandate/internal/person"
 	"agent-mandate/internal/policy"
+	"agent-mandate/internal/proof"
 	"agent-mandate/internal/store"
 )
 
@@ -66,20 +68,41 @@ func newTestBroker(t *testing.T) *broker {
 	}
 }
 
-func post(b *broker, path, authorization, body string) *httptest.ResponseRecorder {
+// agentPublic and agentPrivate are the key pair of agent-1 in all the tests.
+var agentPublic, agentPrivate, _ = ed25519.GenerateKey(nil)
+
+// newAgentRequest is a request that agent-1 signed. The mandate is in the header, or for /verify in
+// the body.
+func newAgentRequest(path, authorization, body string) *http.Request {
+	token := strings.TrimPrefix(authorization, "Bearer ")
+	if path == "/verify" {
+		var v verifyRequest
+		json.Unmarshal([]byte(body), &v) // some tests send bad JSON, and then there is no mandate
+		token = v.Mandate
+	}
 	req := httptest.NewRequest("POST", path, strings.NewReader(body))
 	if authorization != "" {
 		req.Header.Set("Authorization", authorization)
 	}
+	text, err := proof.Sign(proof.Request{Method: "POST", URI: path, Body: []byte(body), Mandate: token}, agentPrivate, time.Now())
+	if err != nil {
+		panic(err)
+	}
+	req.Header.Set(proof.Header, text)
+	return req
+}
+
+// post sends a signed request. Where the broker expects a person, it ignores the signature.
+func post(b *broker, path, authorization, body string) *httptest.ResponseRecorder {
 	rec := httptest.NewRecorder()
-	b.routes().ServeHTTP(rec, req)
+	b.routes().ServeHTTP(rec, newAgentRequest(path, authorization, body))
 	return rec
 }
 
 // issueBody builds a request. extra is added inside the JSON object, for bad cases.
 func issueBody(action string, lifetime time.Duration, extra string) string {
-	return fmt.Sprintf(`{"agent":"agent-1","companies":["company-a"],"actions":[%q],"expires_at":%q%s}`,
-		action, time.Now().Add(lifetime).Format(time.RFC3339), extra)
+	return fmt.Sprintf(`{"agent":"agent-1","agent_key":%q,"companies":["company-a"],"actions":[%q],"expires_at":%q%s}`,
+		mandate.FormatAgentKey(agentPublic), action, time.Now().Add(lifetime).Format(time.RFC3339), extra)
 }
 
 func TestIssueThenVerify(t *testing.T) {
@@ -133,6 +156,8 @@ func TestIssueRejects(t *testing.T) {
 		{"unknown action", dana, issueBody("delete_all", time.Hour, ""), 400},
 		{"too long", dana, issueBody("read_claim", 31*day, ""), 400},
 		{"already expired", dana, issueBody("read_claim", -time.Hour, ""), 400},
+		{"no agent key", dana, strings.Replace(valid, `"agent_key":"`+mandate.FormatAgentKey(agentPublic)+`",`, "", 1), 400},
+		{"bad agent key", dana, strings.Replace(valid, mandate.FormatAgentKey(agentPublic), "AAAA", 1), 400},
 		{"empty object", dana, `{}`, 400},
 		{"not JSON", dana, `hello`, 400},
 	}

@@ -3,7 +3,6 @@ package main
 import (
 	"bytes"
 	"context"
-	"errors"
 	"io"
 	"log"
 	"net/http"
@@ -12,6 +11,7 @@ import (
 
 	"agent-mandate/internal/mandate"
 	"agent-mandate/internal/policy"
+	"agent-mandate/internal/proof"
 )
 
 // handleForward answers POST /companies/{company}/actions/{action}: an agent asks for an
@@ -22,8 +22,13 @@ func (b *broker) handleForward(w http.ResponseWriter, r *http.Request) {
 	// Before any check, because the agent decides how slowly the body arrives. Otherwise the
 	// mandate could be revoked in the meantime, and the request would still be sent.
 	body, bodyErr := io.ReadAll(http.MaxBytesReader(w, r.Body, maxBodySize))
+	if bodyErr != nil { // the agent signed all of it, so part of it cannot be checked
+		decision := b.logDecision("", company, action, policy.Decision{Reason: "cannot read the request body"})
+		writeJSON(w, http.StatusBadRequest, errorResponse{decision.Reason})
+		return
+	}
 
-	m, fromMandate := mandate.Check(token, b.publicKey, b.db, company, action)
+	m, fromMandate := mandate.Check(signedRequest(r, body, token, company, action), b.publicKey, b.db)
 	decision := b.policy.Decide(fromMandate, action)
 	if _, known := b.companies[company]; decision.Outcome != policy.Deny && !known {
 		decision = policy.Decision{Reason: "unknown company"}
@@ -31,10 +36,7 @@ func (b *broker) handleForward(w http.ResponseWriter, r *http.Request) {
 	status, details := http.StatusForbidden, ""
 	if decision.Outcome != policy.Deny {
 		var err error
-		if details, err = checkDetails(action, body); bodyErr != nil {
-			err = errors.New("cannot read the request body")
-		}
-		if err != nil {
+		if details, err = checkDetails(action, body); err != nil {
 			status, decision = http.StatusBadRequest, policy.Decision{Reason: err.Error()}
 		}
 	}
@@ -48,6 +50,17 @@ func (b *broker) handleForward(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	b.send(r.Context(), w, m.Person, company, action, []byte(details))
+}
+
+// signedRequest collects what Check needs.
+func signedRequest(r *http.Request, body []byte, token, company, action string) mandate.Request {
+	return mandate.Request{
+		// RequestURI is the address exactly as it was sent, before Go cleans it.
+		Request: proof.Request{Method: r.Method, URI: r.RequestURI, Body: body, Mandate: token},
+		Proof:   r.Header.Get(proof.Header),
+		Company: company,
+		Action:  action,
+	}
 }
 
 // send asks the company to do the action and passes its answer on to w. It checks nothing: the

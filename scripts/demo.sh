@@ -33,11 +33,12 @@ start() {
 }
 
 # ask COMPANY ACTION STATUS TEXT: the agent asks the broker for an action. The answer must
-# have this HTTP status and contain this text.
+# have this HTTP status and contain this text. The agent signs the request with $agent_key.
 ask() {
-  local answer status
+  local answer status proof
+  proof=$("$work/agentsign" "$agent_key" "$work/mandate.json" POST "/companies/$1/actions/$2" </dev/null)
   answer=$(curl -s -w '\n%{http_code}' -X POST "$broker/companies/$1/actions/$2" \
-    -H "Authorization: Bearer $mandate")
+    -H "Authorization: Bearer $mandate" -H "Agent-Proof: $proof")
   status=${answer##*$'\n'}
   answer=$(printf '%s' "${answer%$'\n'*}") # without the line break at the end
   echo "   $1 $2 -> $status $answer"
@@ -50,10 +51,11 @@ done
 docker info >/dev/null 2>&1 || fail "Docker is not running"
 if curl -s -m 1 -o /dev/null "$broker"; then fail "port 8080 is in use, stop the other broker first"; fi
 
-step "Create a signing key and a secret for dana, and start the broker and two companies"
-go build -o "$work" ./scripts/genkey ./scripts/addperson
-(cd "$work" && ./genkey && ./addperson dana) >/dev/null
+step "Create a signing key, a secret for dana and keys for two agents, and start the broker and two companies"
+go build -o "$work" ./scripts/genkey ./scripts/addperson ./scripts/addagent ./cmd/agentsign
+(cd "$work" && ./genkey && ./addperson dana && ./addagent agent-1 && ./addagent thief) >/dev/null
 secret=$(cat "$work/secrets/dana.secret")
+agent_key="$work/secrets/agent-1.key"
 start --build
 echo "   ready"
 
@@ -63,11 +65,13 @@ give() {
   expires=$(date -u -v+1H +%Y-%m-%dT%H:%M:%SZ 2>/dev/null || date -u -d '+1 hour' +%Y-%m-%dT%H:%M:%SZ)
   issued=$(curl -s "$broker/mandates" -H "Authorization: Bearer $secret" -d '{
     "agent": "agent-1",
+    "agent_key": "'"$(cat "$work/secrets/agent-1.pub")"'",
     "companies": ["company-a", "company-b"],
     "actions": '"$1"',
     "expires_at": "'"$expires"'"}')
   id=$(jq -er .id <<<"$issued") || fail "no mandate: $issued"
   mandate=$(jq -er .mandate <<<"$issued")
+  echo "$issued" >"$work/mandate.json"
   echo "   mandate $id"
 }
 
@@ -80,6 +84,11 @@ ask company-b read_claim 200 '"claim":"approved"'
 
 step "An action that dana did not allow is denied"
 ask company-a cancel_policy 403 "action not allowed"
+
+step "A thief with a copy of the mandate and another key is denied"
+agent_key="$work/secrets/thief.key"
+ask company-a read_claim 403 "not signed by the agent's key"
+agent_key="$work/secrets/agent-1.key"
 
 step "The agent cannot go around the broker"
 from_agent() { docker run --rm --network agent-mandate-demo_agents busybox wget -qO- -T 3 "$@"; }

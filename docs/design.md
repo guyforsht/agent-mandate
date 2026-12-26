@@ -53,7 +53,8 @@ Every request ends in one of three ways:
 | `policy.json`, and approval by the person | `main` |
 | The status of the claim inside the approval question | `main` |
 | Two rounds of attacks, with fixes, and one experiment with approvals | `main` |
-| Passkeys, HTTPS, a key for each agent, more than one broker | idea |
+| A key for each agent, so that a stolen mandate alone does not work | `main` |
+| Passkeys, HTTPS, more than one broker | idea |
 
 Kubernetes was not tested since the policy and the approvals were added.
 
@@ -77,7 +78,7 @@ flowchart LR
     a[company-a]
     b[company-b]
     person -- "secret: issue, revoke,<br/>approve" --> check
-    agent -- "mandate: ask for an action" --> check
+    agent -- "mandate and signature:<br/>ask for an action" --> check
     check -- "only if allowed" --> a
     check -- "only if allowed" --> b
 ```
@@ -87,8 +88,8 @@ What each part has matters more than what it does:
 | Part | Has | Must never have |
 | --- | --- | --- |
 | Person | Their secret | |
-| Agent code | One mandate | The person's secret, the signing key, a way to reach a company |
-| The model inside the agent | The task and the answers | The mandate |
+| Agent code | One mandate, and its own private key | The person's secret, the broker's signing key, a way to reach a company |
+| The model inside the agent | The task and the answers | The mandate, the agent's key |
 | Broker | The signing key, hashes of the secrets, the database | The secrets themselves |
 | Company | Its customers | The mandate |
 
@@ -107,7 +108,9 @@ The lab is not a part of the system. It is a tool for experiments, and it holds 
 flowchart TD
     r[Request with a mandate] --> s{Signature is ours,<br/>and not expired?}
     s -- no --> d[deny]
-    s -- yes --> v{Revoked?}
+    s -- yes --> k{Signed by the agent's key,<br/>for the first time?}
+    k -- "no, or cannot check" --> d
+    k -- yes --> v{Revoked?}
     v -- "yes, or cannot check" --> d
     v -- no --> m{Mandate allows this action<br/>at this company?}
     m -- no --> d
@@ -167,6 +170,7 @@ sequenceDiagram
 | Signing key | `keys/signing.key` | The broker does not start. With a new key, every old mandate stops working |
 | Hashes of the secrets | `keys/people.json` | The broker does not start. Everyone needs a new secret |
 | Revokes | SQLite | **Revoked mandates work again,** until they expire |
+| Proofs that were used in the last minute | SQLite | A copied request can be sent again, for up to a minute |
 | Approvals | SQLite | Waiting questions disappear, and nothing is sent |
 | Audit log | SQLite, and the output of the broker | We do not know what happened |
 | Policy | `policy.json`, inside the image | The broker does not start |
@@ -214,7 +218,8 @@ the limit for each address and without Docker. `read_claim`, 3 seconds for each 
 
 No request failed. More senders did not help after 8. The likely reason is that the broker has one connection to
 SQLite, and every request waits for its line in the log. We did not check this with a profiler. A different
-disk will give a different number, so use this only as a rough size.
+disk will give a different number, so use this only as a rough size. It was measured before the agents signed their
+requests, which adds one more write for each request, so today the number is probably lower.
 </details>
 
 Other limits come first:
@@ -222,7 +227,7 @@ Other limits come first:
 | What grows | What breaks first | Which step |
 | --- | --- | --- |
 | Time | The log and the list of revokes only grow | 1 |
-| Real people | A secret can be copied, there is no HTTPS, and a stolen mandate works | 2 |
+| Real people | A secret can be copied, and there is no HTTPS | 2 |
 | The need to be always on | One broker. If it stops, every agent stops | 3 |
 | Companies we do not run | They trust the network, and a network cannot be shared with a stranger | 4 |
 
@@ -241,7 +246,6 @@ Take a step only when its reason is real. Each one makes the project harder to r
 
 - Passkeys instead of secrets. [scaling.md](scaling.md) says why this is required.
 - HTTPS.
-- Tie each mandate to a key that only its agent has, so a stolen mandate alone is useless.
 - A way to reach the person when their terminal is closed.
 
 **Step 3: more than one broker.** Reason: a stop of the broker is no longer acceptable, or a measurement shows
@@ -252,6 +256,7 @@ issued it. These parts are not:
 | --- | --- |
 | SQLite, one file for one broker | A shared database server, such as PostgreSQL |
 | The limit of 5 questions is counted and then saved. This is safe because there is only one database connection | Two brokers could count at the same moment, and also save the same question twice. **Two yeses would then do the action twice.** It needs a unique rule or a lock in the database |
+| A proof works once, because its id is saved in one `INSERT` | Works as it is, but the database must be shared |
 | Only one answer to a question can succeed, in one `UPDATE` | Works as it is |
 | The limit for each address is in memory | Each broker counts alone, so the limit is multiplied. Count in one shared place, or in front of the brokers |
 | `policy.json` and `people.json` are read at the start | All brokers must have the same version, or the answer depends on which one was asked |
@@ -283,7 +288,7 @@ flowchart LR
     issue -- "approved requests" --> companies
 ```
 
-*This picture is the end of all the steps. None of it is built.*
+*This picture is the end of all the steps. Of all this, only the key of the agent is built.*
 
 ### What stays the same at any size
 
@@ -297,7 +302,7 @@ flowchart LR
 - **Allowed is not the same as intended.** The broker knows that `update_address` is allowed. It does not know
   whether the address is the right one. Approval moves this question to the person, and a person can say yes
   without reading.
-- **A stolen mandate still works** for reading claims, until it expires or is revoked. Tying it to a key of the agent
-  looks like the most useful next change.
+- **A thief inside the agent gets the mandate and the key together.** Then both work until the mandate expires or is
+  revoked, see attempt 11 in [findings.md](findings.md).
 - **How much should the broker know?** Each check of a detail or a claim makes it safer, and also ties it more to
   insurance.

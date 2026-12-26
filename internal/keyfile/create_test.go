@@ -1,4 +1,4 @@
-package main
+package keyfile
 
 import (
 	"bytes"
@@ -12,10 +12,11 @@ import (
 	"testing"
 )
 
-func TestWriteNewKey(t *testing.T) {
+func TestCreate(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "keys", "signing.key")
-	if err := writeNewKey(path); err != nil {
-		t.Fatalf("writeNewKey: %v", err)
+	public, err := Create(path)
+	if err != nil {
+		t.Fatalf("Create: %v", err)
 	}
 
 	info, err := os.Stat(path)
@@ -38,12 +39,12 @@ func TestWriteNewKey(t *testing.T) {
 	if err != nil {
 		t.Fatalf("parse key: %v", err)
 	}
-	if _, ok := key.(ed25519.PrivateKey); !ok {
-		t.Errorf("key type = %T, want ed25519.PrivateKey", key)
+	if private, ok := key.(ed25519.PrivateKey); !ok || !public.Equal(private.Public()) {
+		t.Errorf("the file has a %T that does not match the public key", key)
 	}
 
 	// A second run must fail and leave the first key as it was.
-	if err := writeNewKey(path); !errors.Is(err, fs.ErrExist) {
+	if _, err := Create(path); !errors.Is(err, fs.ErrExist) {
 		t.Errorf("second run: error = %v, want %v", err, fs.ErrExist)
 	}
 	after, err := os.ReadFile(path)
