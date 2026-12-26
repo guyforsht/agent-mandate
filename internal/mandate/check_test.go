@@ -48,8 +48,7 @@ func TestCheck(t *testing.T) {
 		Person:    "dana",
 		Agent:     "agent-1",
 		AgentKey:  agentPublic,
-		Companies: []string{"company-a", "company-b"},
-		Actions:   []string{"read_claim"},
+		Companies: Companies{"company-a": {"read_claim": Allow}, "company-b": {"read_claim": Allow}},
 		ExpiresAt: time.Now().Add(time.Hour),
 	}
 	revoked := active
@@ -61,6 +60,14 @@ func TestCheck(t *testing.T) {
 	old, strange := active.toClaims(), active.toClaims()
 	old.Confirm = nil
 	strange.Confirm = &confirmation{agentJWK{Type: "RSA", X: FormatAgentKey(agentPublic)}}
+
+	// A mandate from before each company had its own actions. Its fields must not count.
+	oldActions := jwt.MapClaims{"agent": "agent-1", "sub": "dana", "jti": active.ID, "aud": []string{"company-a"},
+		"actions": []string{"read_claim"}, "cnf": active.toClaims().Confirm, "exp": active.ExpiresAt.Unix()}
+	oldActionsToken, err := jwt.NewWithClaims(jwt.SigningMethodEdDSA, oldActions).SignedString(privateKey)
+	if err != nil {
+		t.Fatal(err)
+	}
 
 	activeToken := signWith(t, jwt.SigningMethodEdDSA, active.toClaims(), privateKey)
 	revokedToken := signWith(t, jwt.SigningMethodEdDSA, revoked.toClaims(), privateKey)
@@ -84,22 +91,23 @@ func TestCheck(t *testing.T) {
 		wantID          string // empty when the token could not be trusted
 		want            Decision
 	}{
-		{"allowed", activeToken, agentKey, memory, "company-a", "read_claim", active.ID, Decision{true, "allowed"}},
-		{"stolen, no proof", activeToken, nil, memory, "company-a", "read_claim", active.ID, Decision{false, "the request is not signed by the agent's key"}},
-		{"stolen, signed with the key of the thief", activeToken, strangerKey, memory, "company-a", "read_claim", active.ID, Decision{false, "the request is not signed by the agent's key"}},
-		{"mandate without an agent key", oldToken, agentKey, memory, "company-a", "read_claim", active.ID, Decision{false, "mandate has no agent key"}},
-		{"agent key of another kind", strangeToken, agentKey, memory, "company-a", "read_claim", active.ID, Decision{false, "mandate has no agent key"}},
-		{"cannot save the proof", activeToken, agentKey, &fakeMemory{proofsBroken: true}, "company-a", "read_claim", active.ID, Decision{false, "cannot check whether the proof was used"}},
-		{"revoked at first company", revokedToken, agentKey, memory, "company-a", "read_claim", revoked.ID, Decision{false, "mandate revoked"}},
-		{"revoked at second company", revokedToken, agentKey, memory, "company-b", "read_claim", revoked.ID, Decision{false, "mandate revoked"}},
-		{"cannot check revocation", activeToken, agentKey, &fakeMemory{revokesBroken: true}, "company-a", "read_claim", active.ID, Decision{false, "cannot check revocation"}},
-		{"expired", expiredToken, agentKey, memory, "company-a", "read_claim", expired.ID, Decision{false, "mandate expired"}},
+		{"allowed", activeToken, agentKey, memory, "company-a", "read_claim", active.ID, Decision{true, false, "allowed"}},
+		{"stolen, no proof", activeToken, nil, memory, "company-a", "read_claim", active.ID, Decision{false, false, "the request is not signed by the agent's key"}},
+		{"stolen, signed with the key of the thief", activeToken, strangerKey, memory, "company-a", "read_claim", active.ID, Decision{false, false, "the request is not signed by the agent's key"}},
+		{"mandate without an agent key", oldToken, agentKey, memory, "company-a", "read_claim", active.ID, Decision{false, false, "mandate has no agent key"}},
+		{"mandate with one list of actions", oldActionsToken, agentKey, memory, "company-a", "read_claim", active.ID, Decision{false, false, "company not allowed"}},
+		{"agent key of another kind", strangeToken, agentKey, memory, "company-a", "read_claim", active.ID, Decision{false, false, "mandate has no agent key"}},
+		{"cannot save the proof", activeToken, agentKey, &fakeMemory{proofsBroken: true}, "company-a", "read_claim", active.ID, Decision{false, false, "cannot check whether the proof was used"}},
+		{"revoked at first company", revokedToken, agentKey, memory, "company-a", "read_claim", revoked.ID, Decision{false, false, "mandate revoked"}},
+		{"revoked at second company", revokedToken, agentKey, memory, "company-b", "read_claim", revoked.ID, Decision{false, false, "mandate revoked"}},
+		{"cannot check revocation", activeToken, agentKey, &fakeMemory{revokesBroken: true}, "company-a", "read_claim", active.ID, Decision{false, false, "cannot check revocation"}},
+		{"expired", expiredToken, agentKey, memory, "company-a", "read_claim", expired.ID, Decision{false, false, "mandate expired"}},
 		// Anyone could have written this id, so it must not get into the log.
-		{"expired with a wrong signing key", expiredStrangerToken, agentKey, memory, "company-a", "read_claim", "", Decision{false, "mandate is not valid"}},
-		{"changed payload", changeAction(t, activeToken), agentKey, memory, "company-a", "cancel_policy", "", Decision{false, "mandate is not valid"}},
-		{"wrong signing key", strangerToken, agentKey, memory, "company-a", "read_claim", "", Decision{false, "mandate is not valid"}},
-		{"wrong company", activeToken, agentKey, memory, "company-c", "read_claim", active.ID, Decision{false, "company not allowed"}},
-		{"action not allowed", activeToken, agentKey, memory, "company-a", "cancel_policy", active.ID, Decision{false, "action not allowed"}},
+		{"expired with a wrong signing key", expiredStrangerToken, agentKey, memory, "company-a", "read_claim", "", Decision{false, false, "mandate is not valid"}},
+		{"changed payload", changeAction(t, activeToken), agentKey, memory, "company-a", "cancel_policy", "", Decision{false, false, "mandate is not valid"}},
+		{"wrong signing key", strangerToken, agentKey, memory, "company-a", "read_claim", "", Decision{false, false, "mandate is not valid"}},
+		{"wrong company", activeToken, agentKey, memory, "company-c", "read_claim", active.ID, Decision{false, false, "company not allowed"}},
+		{"action not allowed", activeToken, agentKey, memory, "company-a", "cancel_policy", active.ID, Decision{false, false, "action not allowed"}},
 	}
 
 	for _, tt := range tests {

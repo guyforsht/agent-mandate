@@ -111,8 +111,8 @@ sequenceDiagram
 | Step | Today | As a product (idea) |
 | --- | --- | --- |
 | 1. The company says what can be done | We write its rules in `policy.json`. The names of the actions and their details are in the code of the broker | The company publishes a signed **action list** |
-| 2. The person chooses | They write the companies, the actions and the date in a request. Nothing shows them what they can choose | They see the list of the company and tick actions |
-| 3. The mandate is made | The broker signs it, for 30 days at most. It accepts any action that it knows, also one that this company denies | It accepts only what is on the list of that company |
+| 2. The person chooses | They write the actions at each company and the date in a request. Nothing shows them what they can choose | They see the list of the company and tick actions |
+| 3. The mandate is made | The broker signs it, for 30 days at most. It accepts only actions that `policy.json` offers at that company, and adds the rule of each one | It accepts only what is on the list of that company |
 | 4. The guard checks | Built, see section 6 | The same |
 | 5. The company acts | Built. It trusts whoever reaches it on the network | It recognizes the guard by a certificate |
 | Stop | Built. One revoke stops the mandate at every company | The same |
@@ -167,9 +167,9 @@ An example, for one person and two companies:
 | Cancel a policy, company-b | ask | no | Denied, and the person is not asked |
 | Anything that is not on the list | nothing | cannot be ticked | Denied |
 
-**One mandate cannot say this today.** It has one list of companies and one list of actions, and every action counts at every company. To allow a
-cancel only at company-a, the person has to give two mandates, and then has two to revoke. A product needs
-the actions of each company inside the mandate. This changes the core, `internal/mandate/`, so it needs a design of its own.
+**One mandate says all of this.** It holds the actions of each company, so one revoke stops them all. The part for this example
+is `"companies": {"company-a": {"read_claim": "allow", "cancel_policy": "ask"}}`. The person chooses the actions, and
+the broker adds the rule that the company has at that moment. The person cannot choose the rule.
 
 ### Not decided yet
 
@@ -194,17 +194,17 @@ runs that one is the hardest open question,** because everyone has to trust it. 
 4. Each customer connects their account once, by logging in at the company. Today the name in the mandate is simply the name of the customer at
    the company. In real life a company must know which of its customers "dana" is.
 
-**What if a company changes its list after the mandate was signed?** Today the guard uses the rules that it read when it
-started, also for old mandates. This is right in one direction only:
+**What if a company changes its list after the mandate was signed?** The guard compares the rule in the mandate
+with the rule in `policy.json`, which it reads when it starts, and the stricter one wins. The first three rows are built:
 
-| Change | Today, after a restart | Recommended |
-| --- | --- | --- |
-| Stricter: `allow` becomes `ask`, or an action is removed | Works at once, also for old mandates | The same |
-| Looser: `ask` becomes `allow` | **Works at once. The person is no longer asked, although they signed when they would have been** | Only for new mandates. An old one keeps `ask` |
-| A new action | Denied, because it is not in the mandate | The same. The person can add it with a new mandate |
-| The same name now means something else | Nobody notices | Not allowed. A new meaning needs a new name |
+| Change | Mandates that were already signed |
+| --- | --- |
+| Stricter: `allow` becomes `ask`, or an action is removed | It works after the restart, also for them |
+| Looser: `ask` becomes `allow` | They keep `ask`. Only a new mandate gets `allow` |
+| A new action | Denied, because it is not in the mandate. The person can add it with a new one |
+| The same name now means something else | **Nobody notices.** We recommend a rule that a new meaning needs a new name |
 
-For this, the mandate has to remember the version of the list, or the rule that the person saw. The simple principle:
+The simple principle:
 **a company can always take away, and only the person can give more.**
 
 ## 4. Where we are
@@ -220,7 +220,7 @@ For this, the mandate has to remember the version of the list, or the rule that 
 | A key for each agent, so that a stolen mandate alone does not work | `main` |
 | Separate rules for each company in `policy.json` | `main` |
 | The action list of a company, and a person who chooses from it, see section 3 | idea |
-| A mandate with different actions for each company | idea |
+| Different actions for each company in one mandate, and a less strict rule only for new mandates | `main` |
 | Rules that a company sends by itself, a guard for each company, passkeys, HTTPS | idea |
 
 The version with the policy and the agent keys ran in Kubernetes on 2026-12-26: a mandate, the scripted agent and the network

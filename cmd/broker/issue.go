@@ -3,21 +3,22 @@ package main
 import (
 	"encoding/json"
 	"errors"
+	"fmt"
 	"log"
 	"net/http"
 	"strings"
 	"time"
 
 	"agent-mandate/internal/mandate"
+	"agent-mandate/internal/policy"
 )
 
 // issueRequest has no person field: the person comes only from the secret.
 type issueRequest struct {
-	Agent     string    `json:"agent"`
-	AgentKey  string    `json:"agent_key"` // the public key of the agent
-	Companies []string  `json:"companies"`
-	Actions   []string  `json:"actions"`
-	ExpiresAt time.Time `json:"expires_at"`
+	Agent     string              `json:"agent"`
+	AgentKey  string              `json:"agent_key"` // the public key of the agent
+	Companies map[string][]string `json:"companies"` // the actions that the person chose at each company
+	ExpiresAt time.Time           `json:"expires_at"`
 }
 
 type issueResponse struct {
@@ -51,12 +52,17 @@ func (b *broker) handleIssue(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	companies, err := withRules(req.Companies, b.policy)
+	if err != nil {
+		b.refuse(w, http.StatusBadRequest, "issue", name, err.Error())
+		return
+	}
+
 	id, token, err := mandate.Issue(mandate.Mandate{
 		Person:    name,
 		Agent:     req.Agent,
 		AgentKey:  agentKey,
-		Companies: req.Companies,
-		Actions:   req.Actions,
+		Companies: companies,
 		ExpiresAt: req.ExpiresAt,
 	}, b.privateKey)
 	if errors.Is(err, mandate.ErrInvalid) {
@@ -75,6 +81,26 @@ func (b *broker) handleIssue(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	writeJSON(w, http.StatusCreated, issueResponse{ID: id, Mandate: token})
+}
+
+// withRules adds to each action that the person chose the rule that the company has for it now. An
+// action that the company does not offer is an error: otherwise the person would think that they gave it.
+func withRules(chosen map[string][]string, rules policy.Policy) (mandate.Companies, error) {
+	companies := mandate.Companies{}
+	for company, actions := range chosen {
+		companies[company] = map[string]mandate.Rule{}
+		for _, action := range actions {
+			switch rules.Rule(company, action) {
+			case policy.Allow:
+				companies[company][action] = mandate.Allow
+			case policy.NeedsApproval:
+				companies[company][action] = mandate.Ask
+			default:
+				return nil, fmt.Errorf("%q does not offer the action %q", company, action)
+			}
+		}
+	}
+	return companies, nil
 }
 
 // refuse logs and answers a request to issue or revoke that is not accepted.

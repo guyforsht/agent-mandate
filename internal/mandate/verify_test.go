@@ -21,8 +21,7 @@ func TestVerify(t *testing.T) {
 		Person:    "dana",
 		Agent:     "agent-1",
 		AgentKey:  agentKey,
-		Companies: []string{"company-a", "company-b"},
-		Actions:   []string{"read_claim"},
+		Companies: Companies{"company-a": {"read_claim": Allow}, "company-b": {"read_claim": Allow}},
 		// JWT stores whole seconds, so drop the rest to compare later.
 		ExpiresAt: time.Now().Add(time.Hour).Truncate(time.Second),
 	}

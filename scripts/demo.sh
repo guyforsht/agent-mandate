@@ -59,15 +59,14 @@ agent_key="$work/secrets/agent-1.key"
 start --build
 echo "   ready"
 
-# give ACTIONS: dana gives the agent a new mandate for ACTIONS, a JSON list, at both companies.
+# give COMPANIES: dana gives the agent a new mandate. COMPANIES is JSON: the actions at each company.
 give() {
   local expires issued
   expires=$(date -u -v+1H +%Y-%m-%dT%H:%M:%SZ 2>/dev/null || date -u -d '+1 hour' +%Y-%m-%dT%H:%M:%SZ)
   issued=$(curl -s "$broker/mandates" -H "Authorization: Bearer $secret" -d '{
     "agent": "agent-1",
     "agent_key": "'"$(cat "$work/secrets/agent-1.pub")"'",
-    "companies": ["company-a", "company-b"],
-    "actions": '"$1"',
+    "companies": '"$1"',
     "expires_at": "'"$expires"'"}')
   id=$(jq -er .id <<<"$issued") || fail "no mandate: $issued"
   mandate=$(jq -er .mandate <<<"$issued")
@@ -76,7 +75,7 @@ give() {
 }
 
 step "Dana gives the agent a mandate for one hour: only read_claim, at both companies"
-give '["read_claim"]'
+give '{"company-a": ["read_claim"], "company-b": ["read_claim"]}'
 
 step "The mandate works at both companies"
 ask company-a read_claim 200 '"claim":"in review"'
@@ -115,8 +114,9 @@ approve() {
   [[ $answer == *"$2" && $answer == *"$3"* ]] || fail "expected $2 with \"$3\""
 }
 
-step "Dana gives a wider mandate. Cancelling a policy still waits for her approval"
-give '["read_claim", "cancel_policy"]'
+step "Dana gives a wider mandate: cancelling too, but only at company-a. It still waits for her approval"
+give '{"company-a": ["read_claim", "cancel_policy"], "company-b": ["read_claim"]}'
+ask company-b cancel_policy 403 "action not allowed"
 ask company-a cancel_policy 202 "waiting for approval"
 request=$(curl -s "$broker/approvals" -H "Authorization: Bearer $secret" | jq -er '.[0].id') || fail "dana was not asked"
 claim=$(curl -s "$broker/approvals" -H "Authorization: Bearer $secret" | jq -r '.[0].claim')

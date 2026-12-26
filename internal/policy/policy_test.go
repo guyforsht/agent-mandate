@@ -15,6 +15,7 @@ func TestDecide(t *testing.T) {
 		"b": {"read": NeedsApproval, "cancel": Allow},
 	}
 	yes := mandate.Decision{Allowed: true, Reason: "allowed"}
+	asked := mandate.Decision{Allowed: true, Ask: true, Reason: "needs approval"}
 	no := mandate.Decision{Reason: "action not allowed"}
 
 	tests := []struct {
@@ -26,6 +27,9 @@ func TestDecide(t *testing.T) {
 		want        Decision
 	}{
 		{"both allow", p, yes, "a", "read", Decision{Allow, "allowed"}},
+		{"policy allows now, but asked when the person signed", p, asked, "a", "read", Decision{NeedsApproval, "needs approval"}},
+		{"both ask", p, asked, "a", "cancel", Decision{NeedsApproval, "needs approval"}},
+		{"policy denies now, but asked when the person signed", p, asked, "a", "delete", Decision{Deny, "denied by the policy"}},
 		{"policy asks", p, yes, "a", "cancel", Decision{NeedsApproval, "needs approval"}},
 		{"policy denies", p, yes, "a", "delete", Decision{Deny, "denied by the policy"}},
 		{"policy does not know the action", p, yes, "a", "other", Decision{Deny, "action is not in the policy"}},
