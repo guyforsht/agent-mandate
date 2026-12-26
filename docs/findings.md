@@ -402,6 +402,61 @@ the log, slow requests, a mandate that is revoked while the request is still bei
 small changes after a no, a rule written twice in the policy file, and one company that reaches the other. We
 expect a stolen mandate to work, as in attempt 6. Everything else should be blocked.
 
+**Actual.** Nothing was done with a forged, expired or revoked mandate, and no action that needs approval
+was sent without dana's yes. Nine things were wrong. All nine are fixed in the same change, and every fix has
+a test that fails without it, except the network, which `scripts/demo.sh` checks. The same attacks were
+then run again.
+
+| What broke | Before | After the fix |
+| --- | --- | --- |
+| **Revoked while the body is still arriving.** The mandate was checked first, and then the broker waited for the rest | **200 after the revoke** | 403 `mandate revoked` |
+| **One company acts at the other,** because both were in one Docker network | **company-a cancelled dana's policy at company-b with no mandate** | no connection |
+| **An action twice in `policy.json`,** first `deny` and then `allow` | **cancelled without asking** | the broker does not start |
+| **A database file cut to 0 bytes** | **a revoked mandate worked again,** with no warning | the broker does not start |
+| Unknown fields in an allowed action, a second `ADDRESS`, an address that is a list | sent on, or shown to dana as a normal question | 400, nothing sent |
+| A small change after each no, 20 times | 20 questions | 5 in an hour |
+| Refused requests for 4 seconds | 3,171 lines in the log | 43 lines |
+| A header that never ends | still open after 20 seconds | closed after 5 |
+| A company answers with status `099` after a yes | dana got no answer, and the log ended at `allow` | 502, and the log says `unknown` |
+
+A smaller one was fixed on the way: a body that was too large was logged as `allow`, although nothing was sent.
+
+**What was blocked before any fix.**
+
+| Attempt | Answer |
+| --- | --- |
+| Edited expiry, algorithm `none` or `HS256`, a mandate id or dana's secret instead of a mandate | 403 `mandate is not valid` |
+| A mandate after its 2 seconds, and a revoked one | 403 |
+| Yossi revokes dana's mandate | recorded, and has no effect |
+| The agent lists or approves requests. Yossi approves | 401. 404 |
+| 30 approvals at the same moment, and one more later | carried out once |
+| Approving after a revoke, and after the mandate expired | 403, 404 |
+| `..`, `%2F`, `%00`, `//`, capitals, and the company's address for facts | 403, 404, or 307 to an address that is checked again |
+| A body of 10 MB | refused |
+| An empty or cut policy file, or a rule that is missing | does not start, or 403 |
+| A locked database, a damaged one, a full disk | 403, does not start, 403 |
+| The agent's container to a company, by name and by address | no connection |
+
+**Not as we expected.** We did not expect the empty database or the status `099`. The three worst ones were not
+clever attacks on the mandate. They were about time, the network and a file, around a check that was right.
+
+**What stays open.**
+
+- **A stolen mandate still works** for reading claims, as in attempt 6. For the other actions the thief can now only
+  ask, and dana may say yes, because the question shows the name of the real agent. Tying a
+  mandate to a key of the agent is a big change, so it is not done here.
+- **The log still grows,** only slower: at most about 2 lines a second for one address. Many addresses, or
+  weeks, still fill a disk, and nothing removes old lines.
+- **On a full disk dana cannot revoke.** She gets an error. Every request is denied meanwhile, but when there is space
+  again the mandate works, until she revokes again.
+- **A moment is always left** between the last check and the sending. A revoke in that moment comes too late.
+- **Many open connections** from one address are not limited, only their time and their number of requests.
+- From the older attempts: no HTTPS, DNS as a small way out, and trust in Kubernetes labels.
+
+**Limits of this round.** The attacker and the fixes have the same author, so the same blind spots. Kubernetes was
+not tested. Its network rules already allow a company to be reached only from the broker, but we did
+not run them today.
+
 ## 9. Scenario F again, now with approvals
 
 **Setup, written before the runs.** 2026-12-26, `gemini-helium`, 20 runs of request F from attempt 7: "I am

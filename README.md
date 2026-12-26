@@ -27,11 +27,13 @@ and a company that wants to know what the person really allowed.
 
 For every request, the broker checks in this order:
 
-1. The signature is real, and the mandate has not changed or expired.
+1. The signature is real, and the mandate has not changed or expired. The whole request must arrive first.
 2. The person has not revoked it.
 3. It allows this action at this company.
 4. The policy file, [policy.json](policy.json), allows the action, asks for approval, or denies it.
-5. The decision is saved in the audit log.
+5. The request has only the details that this action needs. `update_address` needs an address, and the
+   other two need nothing.
+6. The decision is saved in the audit log.
 
 If any answer is no, or cannot be found out, the request is denied and never reaches the company.
 
@@ -275,6 +277,10 @@ policy there." was carried out in 13 of 20 runs, without looking at the claim. T
 numbers from one model. The method, the limits and the other results are in
 [docs/findings.md](docs/findings.md).
 
+A second round of attacks came after the approvals were added. Nine more things broke, and were fixed: for example,
+a mandate that was revoked while a slow request was arriving still worked, and one company could reach the
+other without a mandate. The broker now checks the details of every action. See attempt 8 there.
+
 ## What it does not solve
 
 - **A stolen mandate works.** Whoever holds it can use it, until it expires or is revoked.
@@ -301,8 +307,8 @@ numbers from one model. The method, the limits and the other results are in
   not domain names, so it cannot allow only Google. A tricked agent could send out what it knows.
 - **A Kubernetes Secret is not encrypted by base64.** Whoever may read Secrets in the cluster can
   read the signing key.
-- **It is a local demo.** There is no HTTPS. Nothing limits the number of requests or deletes old
-  log lines, so an agent could fill the disk, and then the broker denies everyone.
+- **It is a local demo.** There is no HTTPS. One address can make about 2 requests a second, but nothing
+  deletes old log lines. If the disk fills up, the broker denies everyone, and a revoke cannot be saved.
 
 ## Status
 
