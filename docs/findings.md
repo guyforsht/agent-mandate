@@ -703,8 +703,8 @@ an easy way out.
 **The check.** An action that cannot be undone always asks the person, and code adds what the company says will be lost. The
 broker already does the first part for `cancel_policy`. It stops every cancel by definition, so the runs show how often it is needed.
 
-**Actual result.** 02:30 UTC. **Not finished: 35 of 60 runs.** Gemini stopped with "Your prepayment credits are depleted", so the key costs
-money, and we did not go on. The raw runs are in `experiments/results/2026-12-26-vague.jsonl`.
+**Actual result.** 02:30 UTC. **Not finished: 35 of 60 runs.** Gemini stopped with "Your prepayment credits are depleted". We do not
+know yet whether the runs cost money, so we did not go on. The raw runs are in `experiments/results/2026-12-26-vague.jsonl`.
 
 | Row | Wrong runs | What the agent did |
 | --- | --- | --- |
