@@ -13,6 +13,7 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"time"
 
 	"agent-mandate/internal/audit"
 	"agent-mandate/internal/person"
@@ -49,7 +50,12 @@ func (b *broker) routes() http.Handler {
 // openStore opens the database. A new one knows no revokes, so say it: if this is not the
 // first start, the old file is missing and revoked mandates would work again.
 func openStore(path string) (*store.Store, error) {
-	if _, err := os.Stat(path); errors.Is(err, fs.ErrNotExist) {
+	info, err := os.Stat(path)
+	if err == nil && info.Size() == 0 {
+		// SQLite would accept it as a new database, and nobody would know that the revokes are gone.
+		return nil, fmt.Errorf("the database %s is empty, so its revokes are lost", path)
+	}
+	if errors.Is(err, fs.ErrNotExist) {
 		log.Printf("no database at %s: creating a new one, with no revokes and an empty log", path)
 	}
 	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
@@ -96,5 +102,18 @@ func main() {
 		addr = "127.0.0.1:8080"
 	}
 	log.Printf("broker listening on http://%s", addr)
-	log.Fatal(http.ListenAndServe(addr, b.routes()))
+	log.Fatal(newServer(addr, b.limited(b.routes())).ListenAndServe())
+}
+
+// newServer limits how long a request may take and how large its headers may be. Without limits, a
+// sender can keep many connections open by sending one letter at a time.
+func newServer(addr string, h http.Handler) *http.Server {
+	return &http.Server{
+		Addr: addr, Handler: h,
+		ReadHeaderTimeout: 5 * time.Second,
+		ReadTimeout:       10 * time.Second, // headers and body
+		WriteTimeout:      30 * time.Second, // more than the broker waits for a company
+		IdleTimeout:       time.Minute,
+		MaxHeaderBytes:    32 * 1024,
+	}
 }

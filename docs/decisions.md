@@ -90,8 +90,8 @@ result, and the broker now stores the details of a request, such as an address.
 
 ## No answer within an hour is a no
 
-An agent can have 5 requests waiting for each mandate, and a request that was refused is not asked again
-during that hour. So an agent cannot win by asking until the person gives up. Price: a person who was
+An agent can have 5 requests waiting or refused for each mandate, and a request that was refused is not
+asked again during that hour. So an agent cannot win by asking until the person gives up. Price: a person who was
 away has to ask the agent to try again.
 
 ## The question appears in a terminal on the person's computer
@@ -115,3 +115,26 @@ the code of the broker now reads the claim, for every action that needs approval
   has to ask again. Price: one more request to the company, and sometimes one more question.
 - **The company has a new address for this,** `GET /customers/{customer}/facts`. It is not an action, so an
   agent cannot reach it through the broker, and a read by the broker cannot be confused with one by an agent.
+
+## The broker knows the details of every action
+
+An unknown field is denied, because a less strict company could carry out a second action that is hidden in
+an allowed one. Price: the broker has to change when a company adds a field.
+
+## A limit on requests for each address, and a person is never limited
+
+One address can make 60 requests at once and then 2 a second. More get status 429 before any
+decision, and the log gets one line a minute about it and not one for each request. We count by address
+and not by mandate, because the requests that fill the log have no valid mandate. A person with a valid
+secret has no limit, because an agent may share their address and must not be able to block a revoke.
+Price: agents behind one address share the limit, and the log does not say how many were refused.
+
+## Each company has its own network with the broker
+
+The companies trust whoever reaches them. In one shared network, a company could cancel a policy at the
+other one with no mandate. Price: a new company needs a new network in the Compose file.
+
+## The broker does not start with an empty database file
+
+An empty file means that the list of revokes was lost. A missing file still makes a new database, because
+that is what the first start looks like. Price: someone has to restore or delete the file by hand.

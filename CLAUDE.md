@@ -69,7 +69,7 @@ agent  --(request + mandate)--> broker --(only if allowed)--> company-a or compa
 - A mandate is a JWT signed with Ed25519. Its fields are in `internal/mandate/mandate.go`.
 - The company actions are `read_claim`, `update_address` and `cancel_policy`. The list is written
   separately in the broker, `policy.json`, the company, the Gemini agent and the lab, so a new action
-  must be added in each.
+  must be added in each. In the broker it is in `internal/mandate/issue.go` and `cmd/broker/details.go`.
 
 ## Decisions: allow, needs approval, deny
 

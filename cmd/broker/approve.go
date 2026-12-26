@@ -41,22 +41,11 @@ type approvalResponse struct {
 }
 
 // askPerson keeps the request until the person answers. Nothing is sent to the company.
-// The mandate must already be checked.
-func (b *broker) askPerson(w http.ResponseWriter, r *http.Request, m mandate.Mandate, company, action string) {
-	deny := func(status int, reason string) {
+// The mandate and the details must already be checked.
+func (b *broker) askPerson(w http.ResponseWriter, r *http.Request, m mandate.Mandate, company, action, details string) {
+	deny := func(reason string) {
 		b.logDecision(m.ID, company, action, policy.Decision{Reason: reason})
-		writeJSON(w, status, errorResponse{reason})
-	}
-
-	body, err := io.ReadAll(http.MaxBytesReader(w, r.Body, maxBodySize))
-	if err != nil {
-		deny(http.StatusBadRequest, "cannot read the request body")
-		return
-	}
-	details, err := cleanDetails(body)
-	if err != nil {
-		deny(http.StatusBadRequest, err.Error())
-		return
+		writeJSON(w, http.StatusForbidden, errorResponse{reason})
 	}
 
 	now := time.Now()
@@ -75,12 +64,12 @@ func (b *broker) askPerson(w http.ResponseWriter, r *http.Request, m mandate.Man
 		id, err = b.db.AskApproval(a, now)
 	}
 	if errors.Is(err, store.ErrRefused) || errors.Is(err, store.ErrTooManyWaiting) {
-		deny(http.StatusForbidden, err.Error())
+		deny(err.Error())
 		return
 	}
 	if err != nil {
 		log.Printf("ask for approval: %v", err)
-		deny(http.StatusForbidden, "cannot save the request for approval")
+		deny("cannot save the request for approval")
 		return
 	}
 
@@ -174,7 +163,7 @@ func (b *broker) handleApprove(w http.ResponseWriter, r *http.Request) {
 	status := b.send(ctx, w, a.Person, a.Company, a.Action, []byte(a.Details))
 	result, reason := "done", fmt.Sprintf("the company answered %d, request %s", status, a.ID)
 	if status == 0 {
-		result, reason = "unknown", "the company did not answer, request "+a.ID
+		result, reason = "unknown", "no usable answer from the company, request "+a.ID
 	} else if status != http.StatusOK {
 		result = "failed"
 	}

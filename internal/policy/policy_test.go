@@ -64,6 +64,7 @@ func TestLoad(t *testing.T) {
 		"no rules":     write(`{}`),
 		"null":         write(`null`),
 		"not JSON":     write(`read: allow`),
+		"twice":        write(`{"read": "deny", "read": "allow"}`),
 		"unknown word": write(`{"read": "yes"}`),
 		"empty word":   write(`{"read": ""}`),
 		"wrong case":   write(`{"read": "Allow"}`),

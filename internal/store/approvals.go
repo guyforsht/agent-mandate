@@ -9,12 +9,13 @@ import (
 )
 
 // MaxWaiting is how many requests of one mandate can wait at the same time, so that an agent
-// cannot bury the person in questions.
+// cannot bury the person in questions. A request that was refused counts for an hour from when it
+// was asked. Otherwise an agent could ask again and again with a small change.
 const MaxWaiting = 5
 
 var (
-	// ErrTooManyWaiting means that the mandate already has MaxWaiting requests that wait.
-	ErrTooManyWaiting = errors.New("too many requests are waiting for approval")
+	// ErrTooManyWaiting means that the mandate already has MaxWaiting requests that wait or were refused.
+	ErrTooManyWaiting = errors.New("too many requests are waiting for approval or were refused")
 	// ErrRefused means that the person said no to exactly this request a short time ago.
 	ErrRefused = errors.New("the person refused this request")
 	// ErrNotWaiting means that this person has no such request that waits for an answer.
@@ -91,8 +92,8 @@ func findApproval(db interface {
 	}
 
 	var count int
-	if err := db.QueryRow(`SELECT count(*) FROM approvals WHERE mandate_id = ? AND status = ? AND expires_at > ?`,
-		a.MandateID, waiting, now.Unix()).Scan(&count); err != nil {
+	if err := db.QueryRow(`SELECT count(*) FROM approvals WHERE mandate_id = ? AND status IN (?, ?) AND expires_at > ?`,
+		a.MandateID, waiting, refused, now.Unix()).Scan(&count); err != nil {
 		return "", fmt.Errorf("count approvals: %w", err)
 	}
 	if count >= MaxWaiting {
