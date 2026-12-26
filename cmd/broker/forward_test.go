@@ -50,7 +50,7 @@ func startCompany(t *testing.T, h http.Handler) string {
 func issueFor(t *testing.T, b *broker, companies, actions []string) (id, token string) {
 	t.Helper()
 	id, token, err := mandate.Issue(mandate.Mandate{
-		Person: "dana", Agent: "agent-1", Companies: companies, Actions: actions,
+		Person: "dana", Agent: "agent-1", AgentKey: agentPublic, Companies: companies, Actions: actions,
 		ExpiresAt: time.Now().Add(time.Hour),
 	}, b.privateKey)
 	if err != nil {
@@ -119,8 +119,7 @@ func TestCustomerComesFromTheMandate(t *testing.T) {
 	b.companies = map[string]string{"company-a": startCompany(t, company)}
 	_, token := issueFor(t, b, []string{"company-a"}, []string{"read_claim"})
 
-	req := httptest.NewRequest("POST", "/companies/company-a/actions/read_claim?customer=yossi&person=yossi", nil)
-	req.Header.Set("Authorization", "Bearer "+token)
+	req := newAgentRequest("/companies/company-a/actions/read_claim?customer=yossi&person=yossi", "Bearer "+token, "")
 	req.Header.Set("X-Customer", "yossi")
 	b.routes().ServeHTTP(httptest.NewRecorder(), req)
 	// In the body it is an unknown field, and nothing is sent.

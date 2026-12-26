@@ -154,8 +154,7 @@ func TestAgentHangsUp(t *testing.T) {
 	b, _, _, _, token := newAskingBroker(t)
 	ctx, cancel := context.WithCancel(context.Background())
 	cancel()
-	req := httptest.NewRequest("POST", cancelPath, nil).WithContext(ctx)
-	req.Header.Set("Authorization", "Bearer "+token)
+	req := newAgentRequest(cancelPath, "Bearer "+token, "").WithContext(ctx)
 	b.routes().ServeHTTP(httptest.NewRecorder(), req)
 	if list := waitingFor(t, b, danaSecret); len(list) != 1 || list[0].Claim != "in review" {
 		t.Errorf("dana sees %+v", list)

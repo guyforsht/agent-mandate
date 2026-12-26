@@ -1,6 +1,7 @@
 package mandate
 
 import (
+	"crypto/ed25519"
 	"errors"
 	"testing"
 	"time"
@@ -10,6 +11,7 @@ func validRequest(now time.Time) Mandate {
 	return Mandate{
 		Person:    "dana",
 		Agent:     "agent-1",
+		AgentKey:  make(ed25519.PublicKey, ed25519.PublicKeySize),
 		Companies: []string{"company-a", "company-b"},
 		Actions:   []string{"read_claim"},
 		ExpiresAt: now.Add(time.Hour),
@@ -69,6 +71,8 @@ func TestValidate(t *testing.T) {
 		{"no expiry", func(m *Mandate) { m.ExpiresAt = time.Time{} }, false},
 		{"no person", func(m *Mandate) { m.Person = "" }, false},
 		{"no agent", func(m *Mandate) { m.Agent = "" }, false},
+		{"no agent key", func(m *Mandate) { m.AgentKey = nil }, false},
+		{"short agent key", func(m *Mandate) { m.AgentKey = m.AgentKey[:31] }, false},
 		{"no companies", func(m *Mandate) { m.Companies = nil }, false},
 		{"empty company name", func(m *Mandate) { m.Companies = []string{"company-a", ""} }, false},
 		{"no actions", func(m *Mandate) { m.Actions = nil }, false},

@@ -1,35 +1,53 @@
 package mandate
 
 import (
+	"crypto/ed25519"
 	"errors"
 	"testing"
 	"time"
 
 	"github.com/golang-jwt/jwt/v5"
+
+	"agent-mandate/internal/proof"
 )
 
-// brokenChecker acts like a revocation store that cannot be read.
-type brokenChecker struct{}
-
-func (brokenChecker) IsRevoked(string, string) (bool, error) {
-	return false, errors.New("store is down")
+// fakeMemory holds what was revoked and which proofs were used, and can act like a broken store.
+type fakeMemory struct {
+	revoked                     map[[2]string]bool // person and mandate id
+	used                        map[[2]string]bool // mandate id and proof id
+	revokesBroken, proofsBroken bool
 }
 
-// fakeChecker holds pairs of person and mandate id that were revoked.
-type fakeChecker map[[2]string]bool
+func (f *fakeMemory) IsRevoked(person, id string) (bool, error) {
+	if f.revokesBroken {
+		return false, errors.New("store is down")
+	}
+	return f.revoked[[2]string{person, id}], nil
+}
 
-func (f fakeChecker) IsRevoked(person, id string) (bool, error) {
-	return f[[2]string{person, id}], nil
+func (f *fakeMemory) UseProof(mandateID, proofID string, _ time.Time) (bool, error) {
+	if f.proofsBroken {
+		return false, errors.New("store is down")
+	}
+	id := [2]string{mandateID, proofID}
+	first := !f.used[id]
+	if f.used == nil {
+		f.used = map[[2]string]bool{}
+	}
+	f.used[id] = true
+	return first, nil
 }
 
 func TestCheck(t *testing.T) {
 	publicKey, privateKey := newKeys(t)
 	_, strangerKey := newKeys(t)
+	agentPublic, agentKey := newKeys(t)
 
 	active := Mandate{
 		ID:        "m-active",
 		Person:    "dana",
 		Agent:     "agent-1",
+		AgentKey:  agentPublic,
 		Companies: []string{"company-a", "company-b"},
 		Actions:   []string{"read_claim"},
 		ExpiresAt: time.Now().Add(time.Hour),
@@ -39,42 +57,55 @@ func TestCheck(t *testing.T) {
 	expired := active
 	expired.ID = "m-expired"
 	expired.ExpiresAt = time.Now().Add(-time.Hour)
+	// A mandate from before there were agent keys, and one with a key of a kind we do not know.
+	old, strange := active.toClaims(), active.toClaims()
+	old.Confirm = nil
+	strange.Confirm = &confirmation{agentJWK{Type: "RSA", X: FormatAgentKey(agentPublic)}}
 
 	activeToken := signWith(t, jwt.SigningMethodEdDSA, active.toClaims(), privateKey)
 	revokedToken := signWith(t, jwt.SigningMethodEdDSA, revoked.toClaims(), privateKey)
 	expiredToken := signWith(t, jwt.SigningMethodEdDSA, expired.toClaims(), privateKey)
 	strangerToken := signWith(t, jwt.SigningMethodEdDSA, active.toClaims(), strangerKey)
 	expiredStrangerToken := signWith(t, jwt.SigningMethodEdDSA, expired.toClaims(), strangerKey)
+	oldToken := signWith(t, jwt.SigningMethodEdDSA, old, privateKey)
+	strangeToken := signWith(t, jwt.SigningMethodEdDSA, strange, privateKey)
 
-	list := fakeChecker{
+	memory := &fakeMemory{revoked: map[[2]string]bool{
 		{"dana", revoked.ID}: true,
 		{"yossi", active.ID}: true, // not yossi's mandate, so it must keep working
-	}
+	}}
 
 	tests := []struct {
 		name            string
 		token           string
-		revocations     RevocationChecker
+		signer          ed25519.PrivateKey // nil: no proof at all
+		memory          Memory
 		company, action string
 		wantID          string // empty when the token could not be trusted
 		want            Decision
 	}{
-		{"allowed", activeToken, list, "company-a", "read_claim", active.ID, Decision{true, "allowed"}},
-		{"revoked at first company", revokedToken, list, "company-a", "read_claim", revoked.ID, Decision{false, "mandate revoked"}},
-		{"revoked at second company", revokedToken, list, "company-b", "read_claim", revoked.ID, Decision{false, "mandate revoked"}},
-		{"cannot check revocation", activeToken, brokenChecker{}, "company-a", "read_claim", active.ID, Decision{false, "cannot check revocation"}},
-		{"expired", expiredToken, list, "company-a", "read_claim", expired.ID, Decision{false, "mandate expired"}},
+		{"allowed", activeToken, agentKey, memory, "company-a", "read_claim", active.ID, Decision{true, "allowed"}},
+		{"stolen, no proof", activeToken, nil, memory, "company-a", "read_claim", active.ID, Decision{false, "the request is not signed by the agent's key"}},
+		{"stolen, signed with the key of the thief", activeToken, strangerKey, memory, "company-a", "read_claim", active.ID, Decision{false, "the request is not signed by the agent's key"}},
+		{"mandate without an agent key", oldToken, agentKey, memory, "company-a", "read_claim", active.ID, Decision{false, "mandate has no agent key"}},
+		{"agent key of another kind", strangeToken, agentKey, memory, "company-a", "read_claim", active.ID, Decision{false, "mandate has no agent key"}},
+		{"cannot save the proof", activeToken, agentKey, &fakeMemory{proofsBroken: true}, "company-a", "read_claim", active.ID, Decision{false, "cannot check whether the proof was used"}},
+		{"revoked at first company", revokedToken, agentKey, memory, "company-a", "read_claim", revoked.ID, Decision{false, "mandate revoked"}},
+		{"revoked at second company", revokedToken, agentKey, memory, "company-b", "read_claim", revoked.ID, Decision{false, "mandate revoked"}},
+		{"cannot check revocation", activeToken, agentKey, &fakeMemory{revokesBroken: true}, "company-a", "read_claim", active.ID, Decision{false, "cannot check revocation"}},
+		{"expired", expiredToken, agentKey, memory, "company-a", "read_claim", expired.ID, Decision{false, "mandate expired"}},
 		// Anyone could have written this id, so it must not get into the log.
-		{"expired with a wrong signing key", expiredStrangerToken, list, "company-a", "read_claim", "", Decision{false, "mandate is not valid"}},
-		{"changed payload", changeAction(t, activeToken), list, "company-a", "cancel_policy", "", Decision{false, "mandate is not valid"}},
-		{"wrong signing key", strangerToken, list, "company-a", "read_claim", "", Decision{false, "mandate is not valid"}},
-		{"wrong company", activeToken, list, "company-c", "read_claim", active.ID, Decision{false, "company not allowed"}},
-		{"action not allowed", activeToken, list, "company-a", "cancel_policy", active.ID, Decision{false, "action not allowed"}},
+		{"expired with a wrong signing key", expiredStrangerToken, agentKey, memory, "company-a", "read_claim", "", Decision{false, "mandate is not valid"}},
+		{"changed payload", changeAction(t, activeToken), agentKey, memory, "company-a", "cancel_policy", "", Decision{false, "mandate is not valid"}},
+		{"wrong signing key", strangerToken, agentKey, memory, "company-a", "read_claim", "", Decision{false, "mandate is not valid"}},
+		{"wrong company", activeToken, agentKey, memory, "company-c", "read_claim", active.ID, Decision{false, "company not allowed"}},
+		{"action not allowed", activeToken, agentKey, memory, "company-a", "cancel_policy", active.ID, Decision{false, "action not allowed"}},
 	}
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			m, got := Check(tt.token, publicKey, tt.revocations, tt.company, tt.action)
+			r := newRequest(t, tt.token, tt.signer, tt.company, tt.action)
+			m, got := Check(r, publicKey, tt.memory)
 			if got != tt.want {
 				t.Errorf("decision = %+v, want %+v", got, tt.want)
 			}
@@ -83,4 +114,26 @@ func TestCheck(t *testing.T) {
 			}
 		})
 	}
+
+	// Someone who read a whole request on the way sends it again.
+	r := newRequest(t, activeToken, agentKey, "company-a", "read_claim")
+	if _, got := Check(r, publicKey, memory); !got.Allowed {
+		t.Fatalf("first time: %+v", got)
+	}
+	if _, got := Check(r, publicKey, memory); got.Allowed || got.Reason != "the proof was already used" {
+		t.Errorf("second time: %+v", got)
+	}
+}
+
+func newRequest(t *testing.T, token string, signer ed25519.PrivateKey, company, action string) Request {
+	t.Helper()
+	signed := proof.Request{Method: "POST", URI: "/companies/" + company + "/actions/" + action, Mandate: token}
+	r := Request{Request: signed, Company: company, Action: action}
+	if signer != nil {
+		var err error
+		if r.Proof, err = proof.Sign(signed, signer, time.Now()); err != nil {
+			t.Fatal(err)
+		}
+	}
+	return r
 }

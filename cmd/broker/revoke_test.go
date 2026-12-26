@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"agent-mandate/internal/audit"
+	"agent-mandate/internal/mandate"
 )
 
 // TestWholeProcess follows one mandate from the moment it is issued until it is revoked.
@@ -19,7 +20,8 @@ func TestWholeProcess(t *testing.T) {
 	b.audit = audit.New(&logged, b.db)
 
 	rec := post(b, "/mandates", "Bearer "+danaSecret, fmt.Sprintf(
-		`{"agent":"agent-1","companies":["company-a","company-b"],"actions":["read_claim"],"expires_at":%q}`,
+		`{"agent":"agent-1","agent_key":%q,"companies":["company-a","company-b"],"actions":["read_claim"],"expires_at":%q}`,
+		mandate.FormatAgentKey(agentPublic),
 		time.Now().Add(time.Hour).Format(time.RFC3339)))
 	var issued issueResponse
 	if err := json.Unmarshal(rec.Body.Bytes(), &issued); err != nil || rec.Code != 201 {
@@ -80,7 +82,7 @@ func TestDatabaseIsDown(t *testing.T) {
 	b.db.Close()
 
 	rec := post(b, "/companies/company-a/actions/read_claim", "Bearer "+token, "")
-	if want := `{"error":"cannot check revocation"}`; rec.Code != 403 || strings.TrimSpace(rec.Body.String()) != want {
+	if want := `{"error":"cannot check whether the proof was used"}`; rec.Code != 403 || strings.TrimSpace(rec.Body.String()) != want {
 		t.Errorf("got %d %s, want 403 %s", rec.Code, rec.Body, want)
 	}
 	if len(company.paths) != 0 {
