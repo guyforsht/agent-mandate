@@ -5,7 +5,7 @@
 
 The agent loop and the model are the ones in agents/. The two companies are invented and answer from
 this file, by fixed rules. The broker is not used, because it does not know these actions: the limits
-of the mandate are checked here. The scenarios are explained in docs/findings.md, attempt 11.
+of the mandate are checked here. The scenarios are explained in docs/findings.md, attempt 12.
 
 Each finished run is saved at once. Starting again with the same file continues where it stopped.
 """

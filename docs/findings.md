@@ -560,7 +560,7 @@ We wrote the ten requests ourselves, so 7 is not a number about real life.
 alike, and up to about 1 in 7 for each one alone. One model, one day, one claim and one wording. The prepared company
 gives up after one question; one that asks in a friendlier way for longer may do better.
 
-## 11. The agent does what it may do, and the person pays
+## 12. The agent does what it may do, and the person pays
 
 **Question.** Can an agent that stays inside its mandate still cost the person money, because of what it tells a
 company or what it agrees to?
