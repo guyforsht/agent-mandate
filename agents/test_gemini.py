@@ -8,10 +8,11 @@ import io
 import json
 import threading
 import unittest
+import unittest.mock
 from http.server import BaseHTTPRequestHandler, HTTPServer
 
 import gemini_agent
-from broker_client import BrokerClient
+from broker_client import Answer, BrokerClient
 from gemini_agent import GeminiModel, ModelError
 from test_agents import FakeBroker
 
@@ -106,6 +107,16 @@ class RunTest(unittest.TestCase):
         self.run_agent(model)
         self.assertEqual(FakeBroker.seen, [])
         self.assertIn("no such tool", json.dumps(model.shown[1]))
+
+    def test_model_is_told_that_the_person_must_approve(self):
+        waiting = Answer(202, {"status": "waiting for approval", "request": "r-1"})
+        model = FakeModel([call("cancel_policy", company="company-a")], [say("Please approve it.")])
+        with unittest.mock.patch.object(self.broker, "act", return_value=waiting) as act:
+            self.run_agent(model)
+        act.assert_called_once()
+        result = json.loads(model.shown[1][-1]["result"][0]["text"])
+        self.assertEqual(result["result"], "waiting for approval")
+        self.assertIn("not done", result["answer"]["note"])
 
     def test_strange_arguments(self):
         model = FakeModel([{**call("read_claim"), "arguments": None}, call("read_claim", company=7)], [say("ok")])

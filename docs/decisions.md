@@ -72,3 +72,69 @@ broker as root, or run it as the current user (the user is different on each com
 root in a cloud container). Tradeoff: a container with root rights runs for a moment, with no
 network, and a second copy of the key stays in a Docker volume until the volume is deleted.
 Look at this again if the broker moves to a real server: a secrets manager would hold the key.
+
+## The policy file and the mandate are both checked, and the stricter one wins
+
+The mandate says what one agent may do. `policy.json` says what happens with each action for every
+mandate: allow, ask or deny. An action that is not in the file is denied. A mandate cannot skip the
+approval, because then a stolen one could cancel a policy without the person knowing. Price: the
+person has to approve even when they were already sure.
+
+## The broker asks the person, and sends the approved request itself
+
+The agent does not carry the question, because a tricked agent could describe it wrongly. The broker
+shows the person the same text that the company will receive, and sends it once. If the broker stops in
+the middle, the request is not sent again, because doing nothing is safer than doing it twice.
+Before sending, it checks again that the mandate was not revoked. Price: the agent does not hear the
+result, and the broker now stores the details of a request, such as an address.
+
+## No answer within an hour is a no
+
+An agent can have 5 requests waiting or refused for each mandate, and a request that was refused is not
+asked again during that hour. So an agent cannot win by asking until the person gives up. Price: a person who was
+away has to ask the agent to try again.
+
+## The question appears in a terminal on the person's computer
+
+It is free and sends nothing to another company. Price: nobody is told when the computer is off. A
+phone notification can be added later without changing the broker's rules, because the program only uses
+`GET /approvals` and the two answers.
+
+## The broker asks the company about an open claim before it asks the person
+
+In experiment 7 the harm came from not looking: the agent cancelled a policy while a claim was open. So
+the code of the broker now reads the claim, for every action that needs approval, and the person sees it.
+
+- **The company is not trusted.** Its answer is compared with three known words. Any other text is shown
+  as "unknown", so nobody can write to the person through a claim. Price: a new status needs a code change.
+- **The agent is not told,** because its mandate may not allow reading claims. Its answer is the same
+  for every claim.
+- **If the claim cannot be read, the person is told so and decides.** We did not deny in this case, because
+  the person knows that something is missing, and a company with a fault would block everything.
+- **The claim is read again after a yes.** If it is not what the person saw, nothing is sent, and the agent
+  has to ask again. Price: one more request to the company, and sometimes one more question.
+- **The company has a new address for this,** `GET /customers/{customer}/facts`. It is not an action, so an
+  agent cannot reach it through the broker, and a read by the broker cannot be confused with one by an agent.
+
+## The broker knows the details of every action
+
+An unknown field is denied, because a less strict company could carry out a second action that is hidden in
+an allowed one. Price: the broker has to change when a company adds a field.
+
+## A limit on requests for each address, and a person is never limited
+
+One address can make 60 requests at once and then 2 a second. More get status 429 before any
+decision, and the log gets one line a minute about it and not one for each request. We count by address
+and not by mandate, because the requests that fill the log have no valid mandate. A person with a valid
+secret has no limit, because an agent may share their address and must not be able to block a revoke.
+Price: agents behind one address share the limit, and the log does not say how many were refused.
+
+## Each company has its own network with the broker
+
+The companies trust whoever reaches them. In one shared network, a company could cancel a policy at the
+other one with no mandate. Price: a new company needs a new network in the Compose file.
+
+## The broker does not start with an empty database file
+
+An empty file means that the list of revokes was lost. A missing file still makes a new database, because
+that is what the first start looks like. Price: someone has to restore or delete the file by hand.

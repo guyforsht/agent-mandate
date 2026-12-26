@@ -13,7 +13,7 @@ from broker_client import Answer, BrokerClient, load_mandate
 
 
 class FakeBroker(BaseHTTPRequestHandler):
-    """Allows only read_claim, and remembers what it was asked."""
+    """Allows only read_claim, asks the person about ask_first, and remembers what it was asked."""
 
     seen: list = []
 
@@ -24,6 +24,8 @@ class FakeBroker(BaseHTTPRequestHandler):
             self._answer(200, b"not JSON")
         elif self.path.endswith("/read_claim"):
             self._answer(200, b'{"claim": "approved"}')
+        elif self.path.endswith("/ask_first"):
+            self._answer(202, b'{"status": "waiting for approval", "request": "r-1"}')
         else:
             self._answer(403, b'{"error": "action not allowed"}')
 
@@ -59,6 +61,12 @@ class AgentTest(unittest.TestCase):
         self.assertTrue(answer.denied)
         self.assertFalse(answer.done)
         self.assertEqual(answer.body, {"error": "action not allowed"})
+
+    def test_action_that_waits_for_the_person(self):
+        answer = self.broker.act("company-a", "ask_first")
+        self.assertTrue(answer.waiting)
+        self.assertFalse(answer.done or answer.denied)
+        self.assertIn("WAITING", str(answer))
 
     def test_strange_name_does_not_change_the_address(self):
         self.broker.act("company-a", "../../../mandates?x=")

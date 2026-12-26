@@ -48,27 +48,28 @@ Ask me before you:
 ## Architecture
 
 ```
-person --(issue / revoke)--> broker
+person --(issue / revoke / approve)--> broker
 agent  --(request + mandate)--> broker --(only if allowed)--> company-a or company-b
 ```
 
 | Path | What is in it |
 | --- | --- |
 | `internal/mandate/` | The core: issue, sign, verify and decide. `Check` runs every check on a request |
-| `internal/store/`, `internal/audit/` | SQLite (revokes and events), and the audit log |
+| `internal/policy/`, `policy.json` | The rules for every mandate, and how they combine with a mandate |
+| `internal/store/`, `internal/audit/` | SQLite (revokes, approvals and events), and the audit log |
 | `internal/person/` | Recognizes a person by their secret |
-| `cmd/broker/` | The HTTP service: `POST /mandates`, `/mandates/{id}/revoke`, `/verify`, `/companies/{company}/actions/{action}` |
+| `cmd/broker/` | The HTTP service: `POST /mandates`, `/mandates/{id}/revoke`, `/verify`, `/companies/{company}/actions/{action}`, `/approvals/{id}/approve` or `/refuse`, and `GET /approvals` |
 | `cmd/company/` | One program, run twice as two fake insurance companies |
 | `agents/` | Python agents: a scripted one, and one that uses Gemini |
 | `lab/` | A local page for experiments. It holds a person's secret, so it is not part of the system |
-| `deploy/`, `scripts/` | Docker Compose, Kubernetes, the demo, and the tools that create a key and a secret |
+| `deploy/`, `scripts/` | Docker Compose, Kubernetes, the demo, the tools that create a key and a secret, and `approvals`, where a person answers |
 
 - The layer stays a separate component from the agent. It must not depend on the agent's code,
   or on the agent behaving well.
 - A mandate is a JWT signed with Ed25519. Its fields are in `internal/mandate/mandate.go`.
 - The company actions are `read_claim`, `update_address` and `cancel_policy`. The list is written
-  separately in the broker, the company, the Gemini agent and the lab, so a new action must be
-  added in each.
+  separately in the broker, `policy.json`, the company, the Gemini agent and the lab, so a new action
+  must be added in each. In the broker it is in `internal/mandate/issue.go` and `cmd/broker/details.go`.
 
 ## Decisions: allow, needs approval, deny
 
@@ -80,12 +81,12 @@ Every request ends in exactly one of three outcomes:
 | needs approval | Nothing is forwarded unless the person approves |
 | deny | Nothing is forwarded |
 
-**Built today: only allow and deny.** Do not describe "needs approval" as existing until it is
-merged. The policy also gets its own file, separate from the code of the agent. That file does not
-exist yet either.
+The mandate and `policy.json` are both checked, and the stricter answer wins. An action that is not
+in the policy is denied. A mandate cannot skip the approval step. A missing or damaged policy file
+stops the broker from starting.
 
-**Open, do not decide it alone:** how the policy file and the mandate combine when they disagree.
-Ask me before writing code that depends on it, then replace this paragraph with the decision.
+An approved request is sent by the broker, exactly as the person saw it, once. No answer within an
+hour is a no.
 
 ## Security rules that must always hold
 
@@ -97,8 +98,8 @@ Ask me before writing code that depends on it, then replace this paragraph with 
 - The verifier accepts only `EdDSA` and always uses our own key. It never trusts an algorithm or
   a key named in the token.
 - The customer is taken from the verified mandate, never from what the agent wrote.
-- Issuing and revoking need the person's credential, which the agent must never have. Approving
-  a request will need it too: an agent can never approve its own request.
+- Issuing, revoking and approving need the person's credential, which the agent must never have.
+  An agent can never approve its own request.
 - The agent never has the signing key, and the model never sees the mandate.
 - Companies are reachable only from the broker.
 - Agent containers stay locked down: non-root user, read-only filesystem, no capabilities,

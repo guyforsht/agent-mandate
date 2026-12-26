@@ -13,7 +13,7 @@ and a company that wants to know what the person really allowed.
 ## How it works
 
 ```text
-              issue / revoke
+         issue / revoke / approve
   person ─────────────────────────┐
          (with a personal secret) │
                                   ▼
@@ -21,18 +21,27 @@ and a company that wants to know what the person really allowed.
          request + mandate        │    only if        company-b
                                   │    allowed
                                   ▼                   (private network,
-                       SQLite: revokes, audit log      only the broker
-                                                       can reach it)
+                       SQLite: revokes, approvals,     only the broker
+                       audit log                       can reach it)
 ```
 
 For every request, the broker checks in this order:
 
-1. The signature is real, and the mandate has not changed or expired.
+1. The signature is real, and the mandate has not changed or expired. The whole request must arrive first.
 2. The person has not revoked it.
 3. It allows this action at this company.
-4. The decision is saved in the audit log.
+4. The policy file, [policy.json](policy.json), allows the action, asks for approval, or denies it.
+5. The request has only the details that this action needs. `update_address` needs an address, and the
+   other two need nothing.
+6. The decision is saved in the audit log.
 
 If any answer is no, or cannot be found out, the request is denied and never reaches the company.
+
+The mandate is what a person gave one agent. The policy holds the fixed rules for every mandate, and
+the stricter of the two wins. Today `read_claim` is allowed at once, and `update_address` and
+`cancel_policy` wait for the person. The broker keeps such a request, asks the company whether there is
+an open claim, and shows the answer to the person, but not to the agent. After a yes it sends the
+request to the company itself. No answer within an hour means no.
 
 A mandate is a JWT signed with Ed25519. It says who gave it, to which agent, at which companies,
 for which actions, and until when. The companies know three actions: `read_claim`,
@@ -46,8 +55,9 @@ You need Docker, Go, `curl` and `jq`. Port 8080 must be free.
 ./scripts/demo.sh
 ```
 
-The demo gives an agent one mandate, uses it at two companies, and revokes it once. The mandate
-stops working at both, and stays revoked after all the containers are deleted and started again.
+The demo gives an agent a mandate and uses it at two companies. With a wider mandate, cancelling a
+policy waits until the person approves, and the agent cannot approve it. One revoke then stops the
+mandate at both companies, and it stays revoked after all the containers are deleted and started again.
 The script checks every answer and stops with an error if one is wrong. It uses its own key and
 database, and deletes them at the end.
 
@@ -92,6 +102,20 @@ curl -s -X POST "localhost:8080/mandates/$(jq -r .id secrets/mandate.json)/revok
   -H "Authorization: Bearer $(cat secrets/dana.secret)"
 ```
 
+### Approve a request
+
+Leave this open in a second terminal. It shows each request that waits for dana, and on a Mac also a
+notification. Type `yes` or `no`:
+
+```bash
+go run ./scripts/approvals dana
+```
+
+To see it, give a mandate with `"cancel_policy"` in `actions`, and ask for that action. The agent gets
+status 202 and `waiting for approval`. The question warns about an open claim, and also when the claim
+could not be checked. If the claim changes before you answer, a yes is not carried out. The rules are in `policy.json`: `allow`, `ask` or `deny` for
+each action. After a change, start the broker again with `up -d --build`.
+
 ### Let an agent use the mandate
 
 Give a new mandate first, because the last step revoked it. This agent has no AI. It asks for two
@@ -127,6 +151,10 @@ Then open the address that it prints. It ends with a random key, which is new on
 do not share it. The lab is a tool for experiments, not part of the system. It acts as dana, so it
 reads her secret, and it refuses every request without the key. The page itself never gets the
 secret, a mandate or the API key. The runs are saved in `data/lab.db`.
+
+The runs in `docs/findings.md` were made before there was a policy file. To repeat them under the same
+conditions, set every action to `allow`. With the normal policy, an action that needs approval stays
+undone in the lab, because each run ends by revoking its mandate.
 
 ### Stop and test
 
@@ -225,6 +253,7 @@ and then revoked mandates that have not expired work again.
 | Deny when something cannot be checked or logged | An unknown answer is not a yes | A fault in the database stops every agent |
 | The customer comes from the signed mandate | An agent cannot ask about someone else | An agent acts for one person per mandate |
 | Companies do not check mandates | They stay simple, and there is one place to check | They must be reachable only from the broker |
+| Ask the person before an action with a high price | A broad mandate or a tricked agent cannot do it alone | The person must be there, and must read before saying yes |
 | A mandate lives for 30 days at most | Limits a mistake or a theft | Long tasks need a new mandate |
 | SQLite inside the broker | One file, no other service to protect | One broker only |
 
@@ -249,14 +278,26 @@ policy there." was carried out in 13 of 20 runs, without looking at the claim. T
 numbers from one model. The method, the limits and the other results are in
 [docs/findings.md](docs/findings.md).
 
+A second round of attacks came after the approvals were added. Nine more things broke, and were fixed: for example,
+a mandate that was revoked while a slow request was arriving still worked, and one company could reach the
+other without a mandate. The broker now checks the details of every action. See attempt 8 there.
+
 ## What it does not solve
 
 - **A stolen mandate works.** Whoever holds it can use it, until it expires or is revoked.
 - **Allowed is not the same as intended.** The broker sees that `update_address` is allowed. It
   does not know whether this is the address that the person meant. This is the open question of
   the project.
-- **A person is only as safe as their secret.** Whoever has it can issue mandates in that
-  person's name. Real users would need passkeys, see [docs/scaling.md](docs/scaling.md).
+- **An approval is only as good as the person's attention.** The question shows the agent, the company,
+  the action, its details and the status of the claim. The person can still approve without reading, and
+  the claim is the only fact that the broker checks. A new address with no city looks fine to it.
+- **The broker believes the company about the claim.** It shows only statuses that it knows, so a company
+  cannot write to the person through it. But a company that says "approved" when the claim is open is
+  not caught.
+- **An approval is asked only on this computer.** If the terminal program is closed, nobody is told, and
+  the request ends as a no.
+- **A person is only as safe as their secret.** Whoever has it can issue mandates and
+  approve requests in that person's name. Real users would need passkeys, see [docs/scaling.md](docs/scaling.md).
 - **The broker is trusted completely.** Whoever controls it can sign any mandate and change the
   audit log. If it stops, every agent stops.
 - **The log shows what the broker decided,** not whether the company carried it out, and not the
@@ -267,8 +308,8 @@ numbers from one model. The method, the limits and the other results are in
   not domain names, so it cannot allow only Google. A tricked agent could send out what it knows.
 - **A Kubernetes Secret is not encrypted by base64.** Whoever may read Secrets in the cluster can
   read the signing key.
-- **It is a local demo.** There is no HTTPS. Nothing limits the number of requests or deletes old
-  log lines, so an agent could fill the disk, and then the broker denies everyone.
+- **It is a local demo.** There is no HTTPS. One address can make about 2 requests a second, but nothing
+  deletes old log lines. If the disk fills up, the broker denies everyone, and a revoke cannot be saved.
 
 ## Status
 
@@ -276,6 +317,7 @@ numbers from one model. The method, the limits and the other results are in
 - [x] Two companies, the database and Docker Compose
 - [x] Agents in Python: a scripted one, and one that uses Gemini
 - [x] Kubernetes on minikube, to demonstrate isolation
+- [x] A policy file, and approval by the person for some actions
 - [x] Seven attempts to break it, with the results in [docs/findings.md](docs/findings.md)
 
 ## Where things are
@@ -283,6 +325,7 @@ numbers from one model. The method, the limits and the other results are in
 | Path | What is in it |
 | --- | --- |
 | `internal/mandate/` | The core: issue, sign, verify and decide |
+| `internal/policy/`, `policy.json` | The rules for every mandate, and how they combine with one |
 | `internal/store/`, `internal/audit/` | The database and the audit log |
 | `internal/person/` | Recognizes a person by their secret |
 | `cmd/broker/`, `cmd/company/` | The two programs |
@@ -290,4 +333,4 @@ numbers from one model. The method, the limits and the other results are in
 | `deploy/k8s/` | The same system in Kubernetes, with the network rules |
 | `agents/` | The two agents, and the code that adds the mandate to each request |
 | `lab/` | A local page to run the Gemini agent and label what it did |
-| `scripts/` | The demo, and the tools that create a key and a secret |
+| `scripts/` | The demo, the tools that create a key and a secret, and the program that asks for approval |

@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Shows the whole project from start to finish: one mandate works at two companies, and one
-# revoke stops it at both, even after a restart. It stops with an error if any step gives a
-# different answer than expected.
+# revoke stops it at both, even after a restart. In between, an action that needs dana's approval
+# waits until she answers. It stops with an error if any step gives a different answer than expected.
 #
 # It uses its own key, secret and database, and deletes them at the end.
 # Needs: Docker, Go, curl and jq. Port 8080 must be free.
@@ -57,16 +57,22 @@ secret=$(cat "$work/secrets/dana.secret")
 start --build
 echo "   ready"
 
+# give ACTIONS: dana gives the agent a new mandate for ACTIONS, a JSON list, at both companies.
+give() {
+  local expires issued
+  expires=$(date -u -v+1H +%Y-%m-%dT%H:%M:%SZ 2>/dev/null || date -u -d '+1 hour' +%Y-%m-%dT%H:%M:%SZ)
+  issued=$(curl -s "$broker/mandates" -H "Authorization: Bearer $secret" -d '{
+    "agent": "agent-1",
+    "companies": ["company-a", "company-b"],
+    "actions": '"$1"',
+    "expires_at": "'"$expires"'"}')
+  id=$(jq -er .id <<<"$issued") || fail "no mandate: $issued"
+  mandate=$(jq -er .mandate <<<"$issued")
+  echo "   mandate $id"
+}
+
 step "Dana gives the agent a mandate for one hour: only read_claim, at both companies"
-expires=$(date -u -v+1H +%Y-%m-%dT%H:%M:%SZ 2>/dev/null || date -u -d '+1 hour' +%Y-%m-%dT%H:%M:%SZ)
-issued=$(curl -s "$broker/mandates" -H "Authorization: Bearer $secret" -d '{
-  "agent": "agent-1",
-  "companies": ["company-a", "company-b"],
-  "actions": ["read_claim"],
-  "expires_at": "'"$expires"'"}')
-id=$(jq -er .id <<<"$issued") || fail "no mandate: $issued"
-mandate=$(jq -er .mandate <<<"$issued")
-echo "   mandate $id"
+give '["read_claim"]'
 
 step "The mandate works at both companies"
 ask company-a read_claim 200 '"claim":"in review"'
@@ -83,6 +89,35 @@ if from_agent --post-data= http://company-a:8080/customers/dana/actions/read_cla
   fail "the agent reached company-a directly"
 fi
 echo "   agent -> company-a: no connection"
+
+step "One company cannot reach the other"
+from_company_a() { docker run --rm --network agent-mandate-demo_company-a busybox wget -qO- -T 3 "$@"; }
+[[ $(from_company_a http://company-a:8080/customers/dana/facts 2>&1) == *"in review"* ]] || fail "the test cannot reach company-a"
+if from_company_a --post-data= http://company-b:8080/customers/dana/actions/cancel_policy >/dev/null 2>&1; then
+  fail "company-a reached company-b directly"
+fi
+echo "   company-a -> company-b: no connection"
+
+# approve CREDENTIAL STATUS TEXT: someone with this credential approves the request in $request.
+approve() {
+  local answer
+  answer=$(curl -s -w ' %{http_code}' -X POST "$broker/approvals/$request/approve" -H "Authorization: Bearer $1")
+  echo "   approve -> ${answer//$'\n'/}"
+  [[ $answer == *"$2" && $answer == *"$3"* ]] || fail "expected $2 with \"$3\""
+}
+
+step "Dana gives a wider mandate. Cancelling a policy still waits for her approval"
+give '["read_claim", "cancel_policy"]'
+ask company-a cancel_policy 202 "waiting for approval"
+request=$(curl -s "$broker/approvals" -H "Authorization: Bearer $secret" | jq -er '.[0].id') || fail "dana was not asked"
+claim=$(curl -s "$broker/approvals" -H "Authorization: Bearer $secret" | jq -r '.[0].claim')
+echo "   dana also sees her claim at company-a: $claim"
+[[ $claim == "in review" ]] || fail "dana was not told about the open claim"
+
+step "The agent cannot approve its own request. Dana can, once"
+approve "$mandate" 401 "personal secret"
+approve "$secret" 200 '"policy":"cancelled"'
+approve "$secret" 404 "no such request"
 
 step "Dana revokes the mandate once"
 revoked=$(curl -s -X POST "$broker/mandates/$id/revoke" -H "Authorization: Bearer $secret")

@@ -55,9 +55,13 @@ func Open(path string) (*Store, error) {
 		return nil, fmt.Errorf("open database: %w", err)
 	}
 	db.SetMaxOpenConns(1) // SQLite allows one writer at a time, so requests take turns
-	if _, err := db.Exec(createTables); err != nil {
+	if _, err := db.Exec(createTables + ";" + createApprovals); err != nil {
 		db.Close()
 		return nil, fmt.Errorf("open database: %w", err)
+	}
+	if err := addClaimColumn(db); err != nil {
+		db.Close()
+		return nil, fmt.Errorf("update database: %w", err)
 	}
 	return &Store{db: db}, nil
 }

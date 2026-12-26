@@ -15,12 +15,15 @@ STEPS = [
 
 
 def run(broker: BrokerClient) -> bool:
-    """Ask for every step. A refusal is a normal answer. Returns False if something failed."""
+    """Ask for every step. A refusal, or having to wait for the person, is a normal answer.
+
+    Returns False if something failed.
+    """
     ok = True
     for company, action in STEPS:
         answer = broker.act(company, action)
         print(f"{company} {action:<13} -> {answer}", flush=True)
-        ok = ok and (answer.done or answer.denied)
+        ok = ok and (answer.done or answer.denied or answer.waiting)
     return ok
 
 

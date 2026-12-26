@@ -2,6 +2,8 @@ package main
 
 import (
 	"bytes"
+	"cmp"
+	"fmt"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -18,9 +20,17 @@ type fakeCompany struct {
 	paths   []string
 	headers []http.Header
 	bodies  []string
+
+	facts []string // paths of the requests for facts, which are not actions
+	claim string   // the status in the facts, "in review" if empty
 }
 
 func (f *fakeCompany) ServeHTTP(w http.ResponseWriter, r *http.Request) {
+	if r.Method == http.MethodGet {
+		f.facts = append(f.facts, r.URL.Path)
+		fmt.Fprintf(w, `{"company":"company-a","customer":"dana","claim":%q}`, cmp.Or(f.claim, "in review"))
+		return
+	}
 	f.paths = append(f.paths, r.URL.Path)
 	f.headers = append(f.headers, r.Header)
 	body, _ := io.ReadAll(r.Body)
@@ -109,7 +119,12 @@ func TestCustomerComesFromTheMandate(t *testing.T) {
 	b.companies = map[string]string{"company-a": startCompany(t, company)}
 	_, token := issueFor(t, b, []string{"company-a"}, []string{"read_claim"})
 
-	post(b, "/companies/company-a/actions/read_claim?customer=yossi", "Bearer "+token, `{"customer":"yossi","person":"yossi"}`)
+	req := httptest.NewRequest("POST", "/companies/company-a/actions/read_claim?customer=yossi&person=yossi", nil)
+	req.Header.Set("Authorization", "Bearer "+token)
+	req.Header.Set("X-Customer", "yossi")
+	b.routes().ServeHTTP(httptest.NewRecorder(), req)
+	// In the body it is an unknown field, and nothing is sent.
+	wantAnswer(t, post(b, "/companies/company-a/actions/read_claim", "Bearer "+token, `{"customer":"yossi"}`), 400, "no details")
 
 	if len(company.paths) != 1 || company.paths[0] != "/customers/dana/actions/read_claim" {
 		t.Fatalf("company was asked for %v", company.paths)

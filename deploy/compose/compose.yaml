@@ -63,7 +63,7 @@ services:
       - broker-data:/data
     ports:
       - "127.0.0.1:8080:8080"
-    networks: [agents, companies]
+    networks: [agents, company-a, company-b]
 
   # Two companies from one image. Only the mounted file is different.
   # There is no "ports" section on purpose: this computer cannot reach them.
@@ -74,7 +74,7 @@ services:
       dockerfile: deploy/compose/company.Dockerfile
     volumes:
       - ./company-a.json:/company.json:ro
-    networks: [companies]
+    networks: [company-a]
 
   company-b:
     image: agent-mandate-company
@@ -83,7 +83,7 @@ services:
       dockerfile: deploy/compose/company.Dockerfile
     volumes:
       - ./company-b.json:/company.json:ro
-    networks: [companies]
+    networks: [company-b]
 
   # An agent with no AI:
   #   docker compose -f deploy/compose/compose.yaml run --rm --build scripted-agent
@@ -111,7 +111,10 @@ volumes:
 networks:
   # The agents' side.
   agents:
-  # Of the services above, only the broker and the companies are here. "internal" also means
-  # no way out to the internet.
-  companies:
+  # Each company is alone with the broker. The companies trust whoever reaches them, so in one
+  # network a company could act at the other without a mandate. "internal" also means no way out to
+  # the internet.
+  company-a:
+    internal: true
+  company-b:
     internal: true

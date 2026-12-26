@@ -15,6 +15,7 @@ import (
 	"agent-mandate/internal/audit"
 	"agent-mandate/internal/mandate"
 	"agent-mandate/internal/person"
+	"agent-mandate/internal/policy"
 	"agent-mandate/internal/store"
 )
 
@@ -33,6 +34,9 @@ func newTestStore(t *testing.T) *store.Store {
 	t.Cleanup(func() { s.Close() })
 	return s
 }
+
+// allowAll leaves the decision to the mandate, for tests that are not about the policy.
+var allowAll = policy.Policy{"read_claim": policy.Allow, "update_address": policy.Allow, "cancel_policy": policy.Allow}
 
 // newTestBroker returns a broker that knows dana and yossi.
 func newTestBroker(t *testing.T) *broker {
@@ -58,6 +62,7 @@ func newTestBroker(t *testing.T) *broker {
 		people:     people,
 		db:         db,
 		audit:      audit.New(io.Discard, db),
+		policy:     allowAll,
 	}
 }
 
