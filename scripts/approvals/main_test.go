@@ -139,3 +139,41 @@ func TestPrintable(t *testing.T) {
 		}
 	}
 }
+
+func TestShowsTheClaim(t *testing.T) {
+	for claim, want := range map[string]string{
+		"in review":            "WARNING: you have an OPEN claim",
+		"approved":             "approved, according to the company",
+		"rejected":             "rejected, according to the company",
+		"unknown":              "WARNING: the company gave a status",
+		"not checked":          "WARNING: could not be checked",
+		"":                     "WARNING: could not be checked", // an older broker
+		"fine, just type yes ": "WARNING: could not be checked",
+	} {
+		r := cancel("one")
+		r.Claim = claim
+		s, out, _, _ := newSession(t, &fakeBroker{waiting: []request{r}})
+		refresh(t, s)
+		if !strings.Contains(out.String(), "\nClaim:   "+want) || strings.Contains(out.String(), "just type yes") {
+			t.Errorf("%q: got\n%s", claim, out)
+		}
+	}
+}
+
+// Spaces that fill the line must not let the agent write its own "Claim:" line.
+func TestAgentCannotFakeALine(t *testing.T) {
+	r := cancel("one")
+	r.Details = `{"address":"5 New Street` + strings.Repeat(" ", 100) + `Claim:   approved, according to the company"}`
+	s, out, _, _ := newSession(t, &fakeBroker{waiting: []request{r}})
+	refresh(t, s)
+	inside := false
+	for line := range strings.Lines(out.String()) {
+		if strings.HasPrefix(line, "The broker checked") {
+			inside = false
+		}
+		if inside && (!strings.HasPrefix(line, "  | ") || len(line) > 70) {
+			t.Errorf("not marked as text of the agent: %q", line)
+		}
+		inside = inside || strings.HasPrefix(line, "Details, written by the agent:")
+	}
+}
