@@ -62,3 +62,13 @@ secret, so it is not part of the system the agents use.
 Listening only on this computer did not keep the agents out, because Docker lets a container reach
 programs on the computer (see attempt 3 in `findings.md`). So each start makes a new key and prints
 it in the terminal, as Jupyter does. Tradeoff: the page has to be opened again after a restart.
+
+## The broker gets its own copy of the key files
+
+In Docker Compose the broker runs as user 65534, and on Linux it could not open a key with mode 600.
+A small container now runs once before the broker and copies the files to a volume that only that
+user can read. The files on the computer stay private. We did not open them to more users, run the
+broker as root, or run it as the current user (the user is different on each computer, and may be
+root in a cloud container). Tradeoff: a container with root rights runs for a moment, with no
+network, and a second copy of the key stays in a Docker volume until the volume is deleted.
+Look at this again if the broker moves to a real server: a secrets manager would hold the key.

@@ -25,15 +25,41 @@ x-agent: &agent
   security_opt: ["no-new-privileges:true"] # cannot gain more rights by running a program
 
 services:
+  # Runs once before the broker and gives it a copy of the key files that its user can read.
+  # On Linux the broker (user 65534) cannot open files that belong to you and have mode 600,
+  # and opening them to everyone on this computer would be worse. See docs/decisions.md.
+  broker-keys:
+    image: busybox:1.37
+    # The old copy is deleted first, so a missing file stops the broker.
+    command:
+      - sh
+      - -c
+      - >-
+        umask 077 && cd /broker-keys && rm -f signing.key people.json &&
+        cp /host-keys/signing.key /host-keys/people.json . &&
+        chmod 400 signing.key people.json && chown 65534:65534 signing.key people.json
+    volumes:
+      - ${KEYS_DIR:-../../keys}:/host-keys:ro # the demo uses its own keys
+      - broker-keys:/broker-keys
+    # Root, but with only the two powers it needs: read files of any owner, and change the owner.
+    user: "0:0"
+    network_mode: none
+    read_only: true
+    cap_drop: [ALL]
+    cap_add: [DAC_OVERRIDE, CHOWN]
+    security_opt: ["no-new-privileges:true"]
+
   # The only service that this computer can reach, and the only one that can reach the companies.
   broker:
+    depends_on:
+      broker-keys: { condition: service_completed_successfully }
     build:
       context: ../..
       dockerfile: deploy/compose/broker.Dockerfile
     environment:
       COMPANIES: '{"company-a":"http://company-a:8080","company-b":"http://company-b:8080"}'
     volumes:
-      - ${KEYS_DIR:-../../keys}:/keys:ro # the demo uses its own keys
+      - broker-keys:/keys:ro
       - broker-data:/data
     ports:
       - "127.0.0.1:8080:8080"
@@ -79,6 +105,8 @@ volumes:
   # The database. It stays when the containers are removed, but "down -v" deletes it,
   # and then revoked mandates work again.
   broker-data:
+  # The broker's copy of the key files. It is made again on every start, so it is safe to delete.
+  broker-keys:
 
 networks:
   # The agents' side.
