@@ -1,6 +1,7 @@
 package store
 
 import (
+	"database/sql"
 	"errors"
 	"fmt"
 	"path/filepath"
@@ -151,5 +152,33 @@ func TestExpireWaiting(t *testing.T) {
 	}
 	if list, err := s.ExpireWaiting(now.Add(time.Hour)); err != nil || len(list) != 0 {
 		t.Errorf("expired twice: %v, %v", list, err)
+	}
+}
+
+// A database from before approvals had a claim still opens, and says that nothing was checked.
+func TestOldDatabase(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "broker.db")
+	db, err := sql.Open("sqlite", path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := db.Exec(`CREATE TABLE approvals (id TEXT PRIMARY KEY, mandate_id TEXT NOT NULL, person TEXT NOT NULL,
+		agent TEXT NOT NULL, company TEXT NOT NULL, action TEXT NOT NULL, details TEXT NOT NULL, status TEXT NOT NULL,
+		expires_at INTEGER NOT NULL);
+		INSERT INTO approvals VALUES ('old', 'm-1', 'dana', 'agent-1', 'company-a', 'cancel_policy', '', 'waiting', 1800003600)`); err != nil {
+		t.Fatal(err)
+	}
+	db.Close()
+
+	for range 2 { // the second time there is nothing to update
+		s, err := Open(path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		list, err := s.Waiting("dana", now)
+		if err != nil || len(list) != 1 || list[0].Claim != "not checked" {
+			t.Errorf("Waiting = %+v, %v", list, err)
+		}
+		s.Close()
 	}
 }
