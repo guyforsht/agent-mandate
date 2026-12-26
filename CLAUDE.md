@@ -9,7 +9,7 @@ already exist, so never describe it as new or first. All companies, people and d
 fictional.
 
 The five original stages are done. Work now is new features, fixes and experiments.
-`README.md` describes what exists and how to run it.
+`README.md` describes what exists, and `docs/running.md` how to run it.
 
 ## Working with me
 
@@ -34,7 +34,7 @@ The five original stages are done. Work now is new features, fixes and experimen
 3. Commit and push to that branch without asking. Open a pull request that says what changed,
    why, and what was tested.
 4. **Merge only with my approval**, for each pull request.
-5. Update the docs in the same pull request: `README.md` if behavior or commands changed, and
+5. Update the docs in the same pull request: `README.md` and `docs/running.md` if behavior or commands changed, and
    `docs/decisions.md` if a decision was made.
 
 Ask me before you:

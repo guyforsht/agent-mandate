@@ -7,7 +7,7 @@ This is a map, not a copy of the other documents:
 
 | Question | Where |
 | --- | --- |
-| How do I run it? | [README.md](../README.md) |
+| How do I run it? | [running.md](running.md), and the demo in the [README](../README.md) |
 | Why was it built this way, and what did we give up? | [decisions.md](decisions.md) |
 | What happened when we attacked it? | [findings.md](findings.md) |
 | What would a real product need? | [scaling.md](scaling.md) |

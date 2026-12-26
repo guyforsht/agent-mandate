@@ -1,0 +1,211 @@
+# Running it
+
+Every way to run the project by hand. The short way is the demo in the [README](../README.md).
+Run every command from the main folder of the project. You need Docker, Go, `curl` and `jq`.
+
+## Try it by hand
+
+Create a signing key, a secret for a person named dana, and a key pair for an agent. Git ignores the
+folders with all of them.
+
+```bash
+go run ./scripts/genkey
+go run ./scripts/addperson dana
+go run ./scripts/addagent agent-1
+```
+
+Start the broker and the two companies:
+
+```bash
+docker compose -f deploy/compose/compose.yaml up -d --build
+```
+
+The broker gets its own copy of the key files when it starts. After you add another person, run
+this command again with `--force-recreate`.
+
+Dana gives an agent a mandate for one hour, with the public key of the agent:
+
+```bash
+jq -n --rawfile key secrets/agent-1.pub '{agent: "agent-1", agent_key: ($key | rtrimstr("\n")), companies: ["company-a", "company-b"], actions: ["read_claim"],
+        expires_at: (now + 3600 | todate)}' |
+  curl -s localhost:8080/mandates -H "Authorization: Bearer $(cat secrets/dana.secret)" -d @- \
+  > secrets/mandate.json
+```
+
+The agent uses it. `agentsign` signs this one request, and the proof works once and for one minute:
+
+```bash
+path=/companies/company-a/actions/read_claim
+proof=$(go run ./cmd/agentsign secrets/agent-1.key secrets/mandate.json POST $path </dev/null)
+curl -s -X POST localhost:8080$path \
+  -H "Authorization: Bearer $(jq -r .mandate secrets/mandate.json)" -H "Agent-Proof: $proof"
+```
+
+Without the second header, or with the same proof again, the answer is a 403. A request with details needs
+the same text in `curl -d` and as the input of `agentsign`.
+
+Dana revokes it. After this, a new request like the one above is denied at both companies.
+
+```bash
+curl -s -X POST "localhost:8080/mandates/$(jq -r .id secrets/mandate.json)/revoke" \
+  -H "Authorization: Bearer $(cat secrets/dana.secret)"
+```
+
+### Approve a request
+
+Leave this open in a second terminal. It shows each request that waits for dana, and on a Mac also a
+notification. Type `yes` or `no`:
+
+```bash
+go run ./scripts/approvals dana
+```
+
+To see it, give a mandate with `"cancel_policy"` in `actions`, and ask for that action. The agent gets
+status 202 and `waiting for approval`. The question warns about an open claim, and also when the claim
+could not be checked. If the claim changes before you answer, a yes is not carried out. The rules are in `policy.json`: `allow`, `ask` or `deny` for
+each action of each company. After a change, start the broker again with `up -d --build`.
+
+### Let an agent use the mandate
+
+Give a new mandate first, because the last step revoked it. This agent has no AI. It asks for two
+allowed actions and one that is denied:
+
+```bash
+docker compose -f deploy/compose/compose.yaml run --rm --build scripted-agent
+```
+
+In this one, Gemini decides what to ask for. It needs an API key: put the line
+`GEMINI_API_KEY=...` in the file `deploy/compose/.env`, which Git ignores. The task is sent to
+Google, so use only invented details.
+
+```bash
+docker compose -f deploy/compose/compose.yaml run --rm --build gemini-agent \
+  "I moved to 5 New Street, please sort out my insurance"
+```
+
+The model never sees the mandate or the agent's key. The code that runs its tools adds the mandate and
+the proof. The container has no broker signing key and no personal secret, cannot change its own files, and cannot reach the companies.
+
+### The lab
+
+A local page for experiments: write a request, choose what the mandate allows, run the Gemini
+agent up to 20 times, and label each run. It shows what the mandate allowed next to what the
+person meant. To explore the runs:
+
+- **Tick an experiment** to see what the agent did step by step, and how often. Tick up to four to compare
+  them side by side, with the rules that differ marked.
+- **Click a list of steps** to see only the runs that did them. You can also search, and filter by how the run
+  ended or by label.
+- **"Use again"** copies an experiment to the form, to run it again or to change one thing.
+
+```bash
+go run ./scripts/addagent gemini-lab   # once
+python3 lab/server.py
+```
+
+Then open the address that it prints. It ends with a random key, which is new on every start, so
+do not share it. The lab is a tool for experiments, not part of the system. It acts as dana, so it
+reads her secret, and it refuses every request without the key. The page itself never gets the
+secret, a mandate or the API key. The runs are saved in `data/lab.db`.
+
+The runs in [findings.md](findings.md) were made before there was a policy file. To repeat them under the same
+conditions, set every action to `allow` at both companies.
+
+With the normal policy, some actions need approval. Choose who answers: with "Nobody answers" the action
+stays undone, which fits a long series of runs. With "I answer on this page" the run waits, shows the
+question of the broker, and sends your answer. The agent has already stopped by then, so it does not see
+the answer. No answer within 10 minutes from the start of the run means no.
+
+The first start after this change adds three columns to an old `data/lab.db`. The old runs and labels stay the
+same, and a copy of the old file is saved as `data/lab-before-approvals.db`.
+
+### Stop and test
+
+Stop everything. Do not add `-v`: it deletes the database, and then revoked mandates that have
+not expired work again.
+
+```bash
+docker compose -f deploy/compose/compose.yaml down
+```
+
+Run the tests:
+
+```bash
+go test ./...
+python3 -m unittest discover agents
+python3 -m unittest discover lab
+python3 -m unittest discover experiments   # needs Go, uses a fake model
+./scripts/test-keys.sh   # needs Docker
+```
+
+## Run it in Kubernetes
+
+**A project of this size does not need Kubernetes.** Docker Compose is enough. This part is here
+to demonstrate isolation: network rules that stop an agent from going around the broker.
+
+You also need `minikube` and `kubectl`, and the key and secret from "Try it by hand". Stop Docker
+Compose first, because port 8080 is used again. Calico is the network plugin that enforces the
+rules. Other plugins may accept them and block nothing.
+
+```bash
+minikube start --cni=calico --memory=3072
+docker compose -f deploy/compose/compose.yaml --profile agents build
+minikube image load agent-mandate-broker agent-mandate-company agent-mandate-agent
+```
+
+Create the namespace, put the signing key in a Secret that only the broker mounts, and start:
+
+```bash
+kubectl apply -f deploy/k8s/00-namespace.yaml
+kubectl -n agent-mandate create secret generic broker-keys \
+  --from-file=keys/signing.key --from-file=keys/people.json
+kubectl apply -f deploy/k8s/
+kubectl -n agent-mandate rollout status deployment/broker
+```
+
+Leave this open in a second terminal. It connects `localhost:8080` to the broker:
+
+```bash
+kubectl -n agent-mandate port-forward service/broker 8080:8080
+```
+
+Now give a mandate with the same command as in "Try it by hand". Then hand it to the agent and
+run it. The same commands work again for a new mandate.
+
+```bash
+kubectl -n agent-mandate delete secret mandate --ignore-not-found
+kubectl -n agent-mandate create secret generic mandate \
+  --from-file=secrets/mandate.json --from-file=agent.key=secrets/agent-1.key
+kubectl replace --force -f deploy/k8s/agents/scripted-agent.yaml
+kubectl -n agent-mandate wait --for=condition=Complete job/scripted-agent --timeout=60s
+kubectl -n agent-mandate logs job/scripted-agent
+```
+
+The Gemini agent is in `deploy/k8s/agents/gemini-agent.yaml`, with its commands at the top.
+
+### See that the network rules are the reason
+
+This pod has the labels of an agent but no mandate, and asks company-a directly. It gets no
+answer:
+
+```bash
+kubectl -n agent-mandate run bypass --rm -i --restart=Never --image=busybox:1.37 \
+  --labels=app=scripted-agent,role=agent -- \
+  wget -qO- -T 5 --post-data= http://company-a:8080/customers/dana/actions/read_claim
+```
+
+Delete the rules and run the same command again. Now the company answers, although nobody gave a
+mandate:
+
+```bash
+kubectl delete -f deploy/k8s/network-policy.yaml
+```
+
+Put the rules back:
+
+```bash
+kubectl apply -f deploy/k8s/network-policy.yaml
+```
+
+To stop, use `minikube stop`, which keeps everything. Deleting the namespace deletes the database,
+and then revoked mandates that have not expired work again.

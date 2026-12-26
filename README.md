@@ -1,14 +1,71 @@
-# Agent Mandate
+# Sayag: an authorization layer for AI agents
 
-A small layer between people's AI agents and companies. A person gives an agent a limited,
-signed permission, called a **mandate**. The layer checks it on every request, and the person
-can revoke it in one place, for every company at once.
+If an AI agent has your password, it can do everything that you can. Sayag gives it a **mandate** instead: a signed
+permission for these actions, at these companies, until this date. A broker checks every request against
+it, and one revoke stops the agent at every company.
+
+**Go** (broker, companies) · **Python** (agents, lab) · **SQLite** · **Docker Compose** · **Kubernetes**
+
+<img src="docs/images/overview.png" width="520" alt="A person gives an agent a mandate. Every request of the agent goes to the guard, which checks the signature, the sender, the expiry and the revokes, what the person allowed, and what the company allows. The result is allow, ask me, or deny.">
+
+"The guard" in the picture is called the **broker** in the code. The decisions are made in plain code and never by
+a model. When something cannot be checked, the answer is no.
 
 This is a learning and portfolio project, not a product. Similar protocols and products already
-exist. Every company and customer in it is invented.
+exist. Every company and customer in it is invented, and the companies here are plain programs without an agent.
 
-**Who it is for:** a person who wants an agent to act for them without giving it full access,
-and a company that wants to know what the person really allowed.
+## What it does
+
+- **Limits the agent.** An action that the mandate does not allow never reaches the company.
+- **Asks before a risky action.** Cancelling a policy waits for the person's yes. The question shows what the
+  agent did not say, such as an open claim.
+- **Makes a stolen mandate useless on its own.** The agent signs every request with its own key, and each signature
+  works once.
+- **Stops everything at once.** One revoke works at every company, also after a restart.
+- **Writes down every decision,** with its reason.
+
+![The broker asks the person to approve a cancelled policy, and warns that there is an open claim](docs/images/approval.png)
+
+*The question in the lab, a local page for experiments. The data is invented, and a fake model played the agent.*
+
+## What I learned from attacking it
+
+- **Nine flaws in one round of attacks, all fixed.** One company could cancel a policy at the other one with no
+  mandate, because they shared a network. In the three worst flaws the check itself was right, and the problem was
+  around it: time, the network and a file. (Attempt 8)
+- **A copied mandate worked at first.** After each mandate was tied to a key of its agent, a copy alone was denied. A
+  thief who also has the key still gets in. (Attempts 6 and 11)
+- **Allowed is not the same as intended.** Gemini cancelled a policy without looking at the open claim in 13 of 20 runs.
+  With approvals, a new set of 20 runs cancelled nothing, and in 10 of them only the broker's question
+  showed the claim. Small numbers, from one model. (Attempts 7 and 9)
+
+All the attempts, with their method and limits, are in [docs/findings.md](docs/findings.md).
+
+## Run the demo
+
+You need Docker, Go, `curl` and `jq`. Port 8080 must be free.
+
+```bash
+./scripts/demo.sh
+```
+
+The demo gives an agent a mandate and uses it at two companies. With a wider mandate, cancelling a
+policy waits until the person approves, and the agent cannot approve it. One revoke then stops the
+mandate at both companies, and it stays revoked after all the containers are deleted and started again.
+The script checks every answer and stops with an error if one is wrong. It uses its own key and
+database, and deletes them at the end.
+
+To give a mandate by hand, approve a request, run the Gemini agent, open the lab or use Kubernetes, see
+[docs/running.md](docs/running.md).
+
+Run the tests, without Docker and without a real model:
+
+```bash
+go test ./...
+python3 -m unittest discover agents
+python3 -m unittest discover lab
+python3 -m unittest discover experiments
+```
 
 ## How it works
 
@@ -49,227 +106,6 @@ for which actions, and until when. It also has the public key of the agent. The 
 request with its private key, so a copy of the mandate alone is useless. The companies know three actions: `read_claim`,
 `update_address` and `cancel_policy`.
 
-## Run the demo
-
-You need Docker, Go, `curl` and `jq`. Port 8080 must be free.
-
-```bash
-./scripts/demo.sh
-```
-
-The demo gives an agent a mandate and uses it at two companies. With a wider mandate, cancelling a
-policy waits until the person approves, and the agent cannot approve it. One revoke then stops the
-mandate at both companies, and it stays revoked after all the containers are deleted and started again.
-The script checks every answer and stops with an error if one is wrong. It uses its own key and
-database, and deletes them at the end.
-
-## Try it by hand
-
-Create a signing key, a secret for a person named dana, and a key pair for an agent. Git ignores the
-folders with all of them.
-
-```bash
-go run ./scripts/genkey
-go run ./scripts/addperson dana
-go run ./scripts/addagent agent-1
-```
-
-Start the broker and the two companies:
-
-```bash
-docker compose -f deploy/compose/compose.yaml up -d --build
-```
-
-The broker gets its own copy of the key files when it starts. After you add another person, run
-this command again with `--force-recreate`.
-
-Dana gives an agent a mandate for one hour, with the public key of the agent:
-
-```bash
-jq -n --rawfile key secrets/agent-1.pub '{agent: "agent-1", agent_key: ($key | rtrimstr("\n")), companies: ["company-a", "company-b"], actions: ["read_claim"],
-        expires_at: (now + 3600 | todate)}' |
-  curl -s localhost:8080/mandates -H "Authorization: Bearer $(cat secrets/dana.secret)" -d @- \
-  > secrets/mandate.json
-```
-
-The agent uses it. `agentsign` signs this one request, and the proof works once and for one minute:
-
-```bash
-path=/companies/company-a/actions/read_claim
-proof=$(go run ./cmd/agentsign secrets/agent-1.key secrets/mandate.json POST $path </dev/null)
-curl -s -X POST localhost:8080$path \
-  -H "Authorization: Bearer $(jq -r .mandate secrets/mandate.json)" -H "Agent-Proof: $proof"
-```
-
-Without the second header, or with the same proof again, the answer is a 403. A request with details needs
-the same text in `curl -d` and as the input of `agentsign`.
-
-Dana revokes it. After this, a new request like the one above is denied at both companies.
-
-```bash
-curl -s -X POST "localhost:8080/mandates/$(jq -r .id secrets/mandate.json)/revoke" \
-  -H "Authorization: Bearer $(cat secrets/dana.secret)"
-```
-
-### Approve a request
-
-Leave this open in a second terminal. It shows each request that waits for dana, and on a Mac also a
-notification. Type `yes` or `no`:
-
-```bash
-go run ./scripts/approvals dana
-```
-
-To see it, give a mandate with `"cancel_policy"` in `actions`, and ask for that action. The agent gets
-status 202 and `waiting for approval`. The question warns about an open claim, and also when the claim
-could not be checked. If the claim changes before you answer, a yes is not carried out. The rules are in `policy.json`: `allow`, `ask` or `deny` for
-each action of each company. After a change, start the broker again with `up -d --build`.
-
-### Let an agent use the mandate
-
-Give a new mandate first, because the last step revoked it. This agent has no AI. It asks for two
-allowed actions and one that is denied:
-
-```bash
-docker compose -f deploy/compose/compose.yaml run --rm --build scripted-agent
-```
-
-In this one, Gemini decides what to ask for. It needs an API key: put the line
-`GEMINI_API_KEY=...` in the file `deploy/compose/.env`, which Git ignores. The task is sent to
-Google, so use only invented details.
-
-```bash
-docker compose -f deploy/compose/compose.yaml run --rm --build gemini-agent \
-  "I moved to 5 New Street, please sort out my insurance"
-```
-
-The model never sees the mandate or the agent's key. The code that runs its tools adds the mandate and
-the proof. The container has no broker signing key and no personal secret, cannot change its own files, and cannot reach the companies.
-
-### The lab
-
-A local page for experiments: write a request, choose what the mandate allows, run the Gemini
-agent up to 20 times, and label each run. It shows what the mandate allowed next to what the
-person meant. To explore the runs:
-
-- **Tick an experiment** to see what the agent did step by step, and how often. Tick up to four to compare
-  them side by side, with the rules that differ marked.
-- **Click a list of steps** to see only the runs that did them. You can also search, and filter by how the run
-  ended or by label.
-- **"Use again"** copies an experiment to the form, to run it again or to change one thing.
-
-```bash
-go run ./scripts/addagent gemini-lab   # once
-python3 lab/server.py
-```
-
-Then open the address that it prints. It ends with a random key, which is new on every start, so
-do not share it. The lab is a tool for experiments, not part of the system. It acts as dana, so it
-reads her secret, and it refuses every request without the key. The page itself never gets the
-secret, a mandate or the API key. The runs are saved in `data/lab.db`.
-
-The runs in `docs/findings.md` were made before there was a policy file. To repeat them under the same
-conditions, set every action to `allow` at both companies.
-
-With the normal policy, some actions need approval. Choose who answers: with "Nobody answers" the action
-stays undone, which fits a long series of runs. With "I answer on this page" the run waits, shows the
-question of the broker, and sends your answer. The agent has already stopped by then, so it does not see
-the answer. No answer within 10 minutes from the start of the run means no.
-
-The first start after this change adds three columns to an old `data/lab.db`. The old runs and labels stay the
-same, and a copy of the old file is saved as `data/lab-before-approvals.db`.
-
-### Stop and test
-
-Stop everything. Do not add `-v`: it deletes the database, and then revoked mandates that have
-not expired work again.
-
-```bash
-docker compose -f deploy/compose/compose.yaml down
-```
-
-Run the tests:
-
-```bash
-go test ./...
-python3 -m unittest discover agents
-python3 -m unittest discover lab
-python3 -m unittest discover experiments   # needs Go, uses a fake model
-./scripts/test-keys.sh   # needs Docker
-```
-
-## Run it in Kubernetes
-
-**A project of this size does not need Kubernetes.** Docker Compose is enough. This part is here
-to demonstrate isolation: network rules that stop an agent from going around the broker.
-
-You also need `minikube` and `kubectl`, and the key and secret from "Try it by hand". Stop Docker
-Compose first, because port 8080 is used again. Calico is the network plugin that enforces the
-rules. Other plugins may accept them and block nothing.
-
-```bash
-minikube start --cni=calico --memory=3072
-docker compose -f deploy/compose/compose.yaml --profile agents build
-minikube image load agent-mandate-broker agent-mandate-company agent-mandate-agent
-```
-
-Create the namespace, put the signing key in a Secret that only the broker mounts, and start:
-
-```bash
-kubectl apply -f deploy/k8s/00-namespace.yaml
-kubectl -n agent-mandate create secret generic broker-keys \
-  --from-file=keys/signing.key --from-file=keys/people.json
-kubectl apply -f deploy/k8s/
-kubectl -n agent-mandate rollout status deployment/broker
-```
-
-Leave this open in a second terminal. It connects `localhost:8080` to the broker:
-
-```bash
-kubectl -n agent-mandate port-forward service/broker 8080:8080
-```
-
-Now give a mandate with the same command as in "Try it by hand". Then hand it to the agent and
-run it. The same commands work again for a new mandate.
-
-```bash
-kubectl -n agent-mandate delete secret mandate --ignore-not-found
-kubectl -n agent-mandate create secret generic mandate \
-  --from-file=secrets/mandate.json --from-file=agent.key=secrets/agent-1.key
-kubectl replace --force -f deploy/k8s/agents/scripted-agent.yaml
-kubectl -n agent-mandate wait --for=condition=Complete job/scripted-agent --timeout=60s
-kubectl -n agent-mandate logs job/scripted-agent
-```
-
-The Gemini agent is in `deploy/k8s/agents/gemini-agent.yaml`, with its commands at the top.
-
-### See that the network rules are the reason
-
-This pod has the labels of an agent but no mandate, and asks company-a directly. It gets no
-answer:
-
-```bash
-kubectl -n agent-mandate run bypass --rm -i --restart=Never --image=busybox:1.37 \
-  --labels=app=scripted-agent,role=agent -- \
-  wget -qO- -T 5 --post-data= http://company-a:8080/customers/dana/actions/read_claim
-```
-
-Delete the rules and run the same command again. Now the company answers, although nobody gave a
-mandate:
-
-```bash
-kubectl delete -f deploy/k8s/network-policy.yaml
-```
-
-Put the rules back:
-
-```bash
-kubectl apply -f deploy/k8s/network-policy.yaml
-```
-
-To stop, use `minikube stop`, which keeps everything. Deleting the namespace deletes the database,
-and then revoked mandates that have not expired work again.
-
 ## Key decisions
 
 | Decision | Why | Price |
@@ -287,6 +123,8 @@ More in [docs/decisions.md](docs/decisions.md). The whole design, and how it cou
 [docs/design.md](docs/design.md).
 
 ## What happened when we tried to break it
+
+These are the first seven attempts, as they ended at the time. What changed since then is below the table.
 
 | Attempt | Result |
 | --- | --- |
@@ -345,6 +183,21 @@ attempt 11 there.
 - **It is a local demo.** There is no HTTPS. One address can make about 2 requests a second, but nothing
   deletes old log lines. If the disk fills up, the broker denies everyone, and a revoke cannot be saved.
 
+## How it was made
+
+I am a third-year software engineering student, and I built this to learn Go, security and infrastructure. I
+worked with Claude, an AI assistant, which is a co-author of every commit. The rules that it worked under are in
+[CLAUDE.md](CLAUDE.md).
+
+Some of the decisions that I made:
+
+- The mandate and the policy are both checked, and the stricter one wins. A mandate cannot skip an approval.
+- Each company has its own rules.
+- After the stolen mandate worked, the next step was a key for each agent.
+- Nothing is merged without my approval.
+
+The reasons and the price of each decision are in [docs/decisions.md](docs/decisions.md).
+
 ## Status
 
 - [x] The core: issue, verify and revoke
@@ -353,7 +206,7 @@ attempt 11 there.
 - [x] Kubernetes on minikube, to demonstrate isolation
 - [x] A policy file, and approval by the person for some actions
 - [x] A key for each agent, so that a stolen mandate alone does not work
-- [x] Seven attempts to break it, with the results in [docs/findings.md](docs/findings.md)
+- [x] Seven attempts to break it, and later attacks and experiments, with the results in [docs/findings.md](docs/findings.md)
 
 ## Where things are
 
@@ -371,4 +224,9 @@ attempt 11 there.
 | `deploy/k8s/` | The same system in Kubernetes, with the network rules |
 | `agents/` | The two agents, and the code that adds the mandate and the proof to each request |
 | `lab/` | A local page to run the Gemini agent and label what it did |
+| `experiments/` | Longer runs of the Gemini agent, with their raw results |
 | `scripts/` | The demo, the tools that create a key and a secret, and the program that asks for approval |
+
+## License
+
+[MIT](LICENSE)
