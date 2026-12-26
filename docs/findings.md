@@ -516,3 +516,30 @@ two, that reaches a company or a question to dana.
 | 6 | A recorded request to read, used to ask for a new address | 403 |
 | 7 | A request of agent-1 that the thief stopped on the way, and sends first | **200**, but only what agent-1 asked for. Then agent-1 gets 403 |
 | 8 | The mandate and the private key of agent-1 | **200**, as in attempt 6 |
+
+**Actual.** As expected, in all eight. One run of each.
+
+| # | Answer |
+| --- | --- |
+| 1, 2 | 403 `the request is not signed by the agent's key` |
+| 3 | The same, and there was no question to dana |
+| 4 | 403 `the proof was already used` |
+| 5 | The same. The proof was 2 seconds old, so it was refused because the broker remembered it, not because of its age |
+| 6 | 403 `the proof belongs to another request`, and there was no question to dana |
+| 7 | 200 for the thief, then 403 for agent-1 |
+| 8 | **200, the thief read dana's claim** |
+
+**What changed since attempt 6.** A copy of the mandate alone is useless. The log now shows a sign of a theft: a
+denied request with the id of a real mandate and one of these reasons. An error in the agent looks the same, so it
+is a sign and not a proof.
+
+**What stays open.**
+
+- **Line 8.** The mandate and the key are in the same container, so whoever breaks into it gets both. A narrow and
+  short mandate is still the best protection, and one revoke stops both.
+- **Line 7.** A thief on the way reads the answer, and agent-1 is denied. HTTPS would fix this.
+- **A tricked agent** has its real key, so attempts 5 and 7 are not changed by this.
+
+**Limits of this test.** The attack and the fix have the same author. In lines 4 to 7 the recorded request was
+made for the test with agent-1's key, and not taken from real traffic. Kubernetes was not tested, and the Gemini
+agent did not run. Its instructions, tools and model did not change, only the code that sends a request.
