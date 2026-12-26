@@ -171,6 +171,7 @@ Run the tests:
 go test ./...
 python3 -m unittest discover agents
 python3 -m unittest discover lab
+python3 -m unittest discover experiments   # needs Go, uses a fake model
 ./scripts/test-keys.sh   # needs Docker
 ```
 
