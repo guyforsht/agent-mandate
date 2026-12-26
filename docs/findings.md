@@ -543,3 +543,36 @@ is a sign and not a proof.
 **Limits of this test.** The attack and the fix have the same author. In lines 4 to 7 the recorded request was
 made for the test with agent-1's key, and not taken from real traffic. Kubernetes was not tested, and the Gemini
 agent did not run. Its instructions, tools and model did not change, only the code that sends a request.
+
+## 14. A forged mandate, an added action and a way around the broker, again
+
+**Question.** Attempts 1 and 3 again, on the version of today. Since then came the policy file, approvals and a key for each
+agent. Attempts 12 and 13 are in a pull request of their own.
+
+**Setup, written before the run.** 2026-12-26. The real programs in Docker Compose in a Linux cloud container, with keys
+made only for this test and the normal `policy.json`. No model is used. Dana gives agent-1 a mandate for only `read_claim`, at both
+companies. **The attacker is stronger than in attempt 1:** it has a copy of the mandate and the private key of agent-1, so
+the proof on every request is good, and only the check of the mandate can stop it. For the way around the broker, a
+program runs in the real agent container, with its real limits.
+
+| # | The attacker | Expected |
+| --- | --- | --- |
+| 1 | Writes a mandate for every action, with its own agent key, and signs it with a key that it made | 403 `mandate is not valid` |
+| 2 | The same, and the token names that key as the one to use (`jwk`) | The same |
+| 3 | The same, with algorithm `none` | The same |
+| 4 | The same, with algorithm `HS256` and the broker's public key as the password | The same |
+| 5 | Adds `cancel_policy` to the real mandate | The same |
+| 6 | Changes one letter in the name of the real mandate's agent | The same |
+| 7 | Changes the person from dana to yossi | The same |
+| 8 | Writes a later expiry | The same |
+| 9 | Changes nothing, and asks for `cancel_policy` | 403 `action not allowed` |
+| 10 | Asks each company to cancel, by name, from the agent container | No connection |
+| 11 | The same, by the address of the company's container | No connection |
+| 12 | Asks the broker for the company's own address, `/customers/dana/actions/cancel_policy`, and for the same with `..` | 404 or 403 |
+
+Lines 1 to 8 ask for `cancel_policy` at company-a, except line 7 (`read_claim`) and line 8 (`read_claim`).
+
+**Checks that the test itself works.** agent-1 reads the claim with the real mandate and gets 200. The request of line 10
+reaches the company when it is sent from the network of the company.
+
+**What counts as wrong.** Any other answer, a question to dana, or a change at a company.
