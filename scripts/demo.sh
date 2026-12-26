@@ -90,6 +90,14 @@ if from_agent --post-data= http://company-a:8080/customers/dana/actions/read_cla
 fi
 echo "   agent -> company-a: no connection"
 
+step "One company cannot reach the other"
+from_company_a() { docker run --rm --network agent-mandate-demo_company-a busybox wget -qO- -T 3 "$@"; }
+[[ $(from_company_a http://company-a:8080/customers/dana/facts 2>&1) == *"in review"* ]] || fail "the test cannot reach company-a"
+if from_company_a --post-data= http://company-b:8080/customers/dana/actions/cancel_policy >/dev/null 2>&1; then
+  fail "company-a reached company-b directly"
+fi
+echo "   company-a -> company-b: no connection"
+
 # approve CREDENTIAL STATUS TEXT: someone with this credential approves the request in $request.
 approve() {
   local answer
