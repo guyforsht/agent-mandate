@@ -153,3 +153,33 @@ The same request with another policy is another experiment, so the policy is sav
 never counted together. Runs from before the policy file are a group of their own. What the page counts, such
 as "changed something without reading the claim", is computed when it is shown and is not saved, so the
 published runs do not change. Price: the model is not saved, so runs with two models still look the same.
+
+## A mandate names a key of its agent, and the agent signs every request
+
+A mandate was like cash: a copy was enough (attempt 6 in `findings.md`). Now it holds the agent's public key, and
+the broker takes the key only from there. The signature covers the method, the address, the body and the
+mandate. The idea comes from DPoP (RFC 9449). DPoP does not sign the body, and we do, because we have no
+HTTPS. So this is not DPoP, and other software will not know it.
+
+- **A mandate without a key is denied.** Otherwise the check could be skipped. Price: every old mandate stopped
+  working, and dana had to give new ones.
+- **A proof works once, for one minute.** The database remembers it, so a restart does not help a thief. Price:
+  one more write for each request, and an agent whose clock is wrong by more than a minute is denied.
+- **One key for each agent, not for each mandate.** A new mandate does not need a new key. Price: if the key
+  is stolen, every mandate with this key must be revoked.
+- **`/verify` needs a proof too,** so a thief cannot ask what a mandate allows.
+
+It does not help when the thief has the key too, or when the real agent is tricked.
+
+## A small Go program signs for the Python agents
+
+Python has no Ed25519 in its standard library. `agentsign` uses the same package as the broker, so there is one
+definition of what is signed, and no new dependency. The broker does not use any code of the agents. We did not add
+the Python package `cryptography` (a first dependency, also for the tests), or use a secret that the agent and
+the broker share (then whoever reads the broker's data can act as every agent). Price: two languages in the
+image of the agent, and one more program that starts for each request.
+
+## In Docker Compose the agent gets its own copy of its key
+
+The same problem and the same answer as for the broker's key files. Price: there is one copy, so agents with
+different keys cannot run at the same time. The broker denies the one with the wrong key.
