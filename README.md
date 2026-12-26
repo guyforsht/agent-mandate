@@ -26,9 +26,10 @@ exist. Every company and customer in it is invented, and the companies here are 
 - **Stops everything at once.** One revoke works at every company, also after a restart.
 - **Writes down every decision,** with its reason.
 
-![The broker asks the person to approve a cancelled policy, and warns that there is an open claim](docs/images/approval.png)
+![Dana asks her agent to cancel a policy. The broker finds an open claim and asks her first, and she refuses](docs/images/demo.gif)
 
-*The question in the lab, a local page for experiments. The data is invented, and a fake model played the agent.*
+*26 seconds in the lab, a local page for experiments. The broker and the companies are the real programs. The data is
+invented, and a fake model plays the agent.*
 
 ## What I learned from attacking it
 
