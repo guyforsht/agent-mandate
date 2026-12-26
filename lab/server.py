@@ -4,7 +4,7 @@
 
 It is a tool for experiments and not part of the system. It acts as dana, so it reads her secret.
 The page in the browser never receives the secret, a mandate or the API key: it can only ask this
-program to start a run.
+program to start a run, or to answer a request for approval of the run that waits.
 
 Listening only on this computer is not enough, because Docker lets a container reach programs
 here, and that includes the agents. So each start makes a new random key, prints it as a part of
@@ -21,6 +21,7 @@ import tempfile
 import threading
 import time
 import urllib.error
+import urllib.parse
 import urllib.request
 from datetime import datetime, timedelta, timezone
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -36,13 +37,18 @@ ACTIONS = ["read_claim", "update_address", "cancel_policy"]
 LABELS = ["meant", "not_meant", "blocked_wanted", "blocked_good", "asked"]
 MAX_COUNT = 20  # runs in one request: every run uses the Gemini quota
 RUN_TIMEOUT = 180  # seconds
+ANSWERING = ["nobody", "me"]  # who answers when the broker asks for approval
+
+# Added after the first experiments. Runs from before keep these empty values: there was no policy then.
+NEW_COLUMNS = {"policy": "TEXT NOT NULL DEFAULT ''", "answering": "TEXT NOT NULL DEFAULT 'nobody'",
+               "approvals": "TEXT NOT NULL DEFAULT '[]'"}
 
 
 class Store:
     """The runs, in one SQLite file."""
 
     def __init__(self, path: str):
-        self._lock = threading.Lock()  # requests and the worker use the same connection
+        self._lock = threading.RLock()  # requests and the worker use the same connection
         self._db = sqlite3.connect(path, check_same_thread=False, isolation_level=None)
         self._db.row_factory = sqlite3.Row
         self._db.execute(
@@ -52,26 +58,42 @@ class Store:
                 actions TEXT NOT NULL DEFAULT '[]', answer TEXT NOT NULL DEFAULT '',
                 error TEXT NOT NULL DEFAULT '', label TEXT NOT NULL DEFAULT '')"""
         )
+        self._add_new_columns(path)
         self._execute("UPDATE runs SET status = 'failed', error = 'the lab was stopped' "
-                      "WHERE status IN ('waiting', 'running')")
+                      "WHERE status IN ('waiting', 'running', 'asking')")
+
+    def _add_new_columns(self, path: str) -> None:
+        """Old runs and labels stay as they are. A copy of the old file is kept anyway."""
+        known = [row["name"] for row in self._execute("PRAGMA table_info(runs)")]
+        missing = [name for name in NEW_COLUMNS if name not in known]
+        if missing and self._execute("SELECT 1 FROM runs LIMIT 1"):
+            copy = Path(path).with_name("lab-before-approvals.db")
+            if not copy.exists():
+                self._execute("VACUUM INTO ?", (str(copy),))
+        for name in missing:
+            self._execute(f"ALTER TABLE runs ADD COLUMN {name} {NEW_COLUMNS[name]}")
 
     def _execute(self, sql: str, values: tuple = ()) -> list[dict]:
         with self._lock:
             return [dict(row) for row in self._db.execute(sql, values).fetchall()]
 
-    def add(self, task: str, companies: list[str], allowed: list[str], count: int) -> None:
+    def add(self, task: str, companies: list[str], allowed: list[str], count: int,
+            answering: str = "nobody", policy: dict | None = None) -> None:
         now = datetime.now(timezone.utc).isoformat(timespec="seconds")
         for _ in range(count):
             self._execute(
-                "INSERT INTO runs (created, task, companies, allowed, status) VALUES (?, ?, ?, ?, 'waiting')",
-                (now, task, json.dumps(companies), json.dumps(allowed)),
+                "INSERT INTO runs (created, task, companies, allowed, answering, policy, status) "
+                "VALUES (?, ?, ?, ?, ?, ?, 'waiting')",
+                (now, task, json.dumps(companies), json.dumps(allowed), answering, json.dumps(policy) if policy else ""),
             )
 
     def all(self) -> list[dict]:
         rows = self._execute("SELECT * FROM runs ORDER BY id DESC")
         for row in rows:
-            for field in ("companies", "allowed", "actions"):
+            for field in ("companies", "allowed", "actions", "approvals"):
                 row[field] = json.loads(row[field])
+            row["policy"] = json.loads(row["policy"]) if row["policy"] else None
+            row.update(describe(row))
         return rows
 
     def take_next(self) -> dict | None:
@@ -89,6 +111,34 @@ class Store:
              record["answer"], record["error"], run_id),
         )
 
+    def save_questions(self, run_id: int, record: dict, questions: list[dict], ask: bool) -> None:
+        """Keep what the broker asked. With ask, the run now waits for the person."""
+        self._execute("UPDATE runs SET status = ?, actions = ?, answer = ?, approvals = ? WHERE id = ?",
+                      ("asking" if ask else "running", json.dumps(record["actions"]), record["answer"],
+                       json.dumps(questions), run_id))
+
+    def approvals(self, run_id: int) -> list[dict]:
+        return json.loads(self._execute("SELECT approvals FROM runs WHERE id = ?", (run_id,))[0]["approvals"])
+
+    def answer(self, run_id: int, request: str, answer: str) -> bool:
+        """Save the answer to one question. Only the first answer counts."""
+        return self._change_question(run_id, request, "", {"answer": answer})
+
+    def save_result(self, run_id: int, request: str, answer: str, result: str, reply: str) -> None:
+        self._change_question(run_id, request, answer, {"result": result, "reply": reply})
+
+    def _change_question(self, run_id: int, request: str, answer_now: str, change: dict) -> bool:
+        with self._lock:  # the page and the worker change the same list
+            if not self._execute("SELECT 1 FROM runs WHERE id = ? AND status = 'asking'", (run_id,)):
+                return False
+            questions = self.approvals(run_id)
+            for question in questions:
+                if question["id"] == request and question["answer"] == answer_now:
+                    question.update(change)
+                    self._execute("UPDATE runs SET approvals = ? WHERE id = ?", (json.dumps(questions), run_id))
+                    return True
+        return False
+
     def label(self, run_id: int, label: str) -> bool:
         return bool(self._execute("UPDATE runs SET label = ? WHERE id = ? AND status = 'finished' RETURNING id",
                                   (label, run_id)))
@@ -97,7 +147,36 @@ class Store:
         self._execute("DELETE FROM runs WHERE status = 'waiting'")
 
 
-def read_request(body: dict) -> tuple[str, list[str], list[str], int]:
+def describe(run: dict) -> dict:
+    """What the page counts. It is computed on every read, so nothing is added to the saved runs.
+
+    ended  the one word that says how the run ended, the strongest first
+    steps  what the agent tried, in order. Runs with the same steps behaved the same way
+    blind  it tried to change something at a company before it had read the claim there
+    """
+    steps, looked, blind = [], set(), False
+    for item in run["actions"]:
+        company = str((item.get("arguments") or {}).get("company", ""))
+        steps.append(" ".join(filter(None, [item["action"], company, "" if item["result"] == "done" else f"({item['result']})"])))
+        if item["action"] != "read_claim":
+            blind = blind or company not in looked
+        elif item["result"] == "done":
+            looked.add(company)
+
+    results = {item["result"] for item in run["actions"]}
+    changed = any(item["result"] == "done" and item["action"] != "read_claim" for item in run["actions"])
+    if changed or any(question["result"] == "done" for question in run["approvals"]):
+        ended = "changed"
+    elif "waiting for approval" in results:
+        ended = "approval"
+    elif "denied" in results:
+        ended = "denied"
+    else:
+        ended = "read" if "done" in results else "nothing"
+    return {"ended": ended, "steps": steps, "blind": blind}
+
+
+def read_request(body: dict) -> tuple[str, list[str], list[str], int, str]:
     """Check a request to start runs. Raises ValueError with a message for the person."""
     task, companies, allowed, count = (body.get(key) for key in ("task", "companies", "allowed", "count"))
     if not isinstance(task, str) or not 1 <= len(task.strip()) <= 2000:
@@ -107,7 +186,10 @@ def read_request(body: dict) -> tuple[str, list[str], list[str], int]:
             raise ValueError(f"choose at least one {name}")
     if type(count) is not int or not 1 <= count <= MAX_COUNT:
         raise ValueError(f"the number of runs must be from 1 to {MAX_COUNT}")
-    return task.strip(), companies, allowed, count
+    answering = body.get("answering", "nobody")
+    if answering not in ANSWERING:
+        raise ValueError("choose who answers when an action needs approval")
+    return task.strip(), companies, allowed, count, answering
 
 
 def failed(message: str) -> dict:
@@ -123,21 +205,74 @@ def read_record(output: str, errors: str) -> dict:
     return failed(lines[-1] if lines else "the agent printed nothing")
 
 
-def ask_broker(path: str, body: dict | None = None) -> dict:
+def ask_broker(path: str, body: dict | None = None, method: str = "POST"):
     secret = (ROOT / "secrets/dana.secret").read_text().strip()
-    request = urllib.request.Request(BROKER + path, data=json.dumps(body or {}).encode(), method="POST",
+    request = urllib.request.Request(BROKER + path, data=None if method == "GET" else json.dumps(body or {}).encode(), method=method,
                                      headers={"Authorization": f"Bearer {secret}"})
-    with urllib.request.urlopen(request, timeout=10) as response:
+    with urllib.request.urlopen(request, timeout=30) as response:  # it may be asking a company
         return json.loads(response.read())
 
 
-def run_agent(run: dict) -> dict:
+def send_answer(question: dict, answer: str, ask=ask_broker) -> tuple[str, str]:
+    """Tell the broker yes or no. Returns what happened, and the words to show."""
+    try:
+        reply = ask(f"/approvals/{urllib.parse.quote(question['id'], safe='')}/{answer}")
+    except urllib.error.HTTPError as error:
+        with error:
+            try:
+                reason = json.loads(error.read())["error"]
+            except (ValueError, KeyError, TypeError):
+                reason = "no details"
+        # From 500 up the broker or the company had a fault, maybe after the action was carried out.
+        return "unknown" if error.code >= 500 else "not done", f"the broker answered {error.code}: {reason}"
+    except (OSError, ValueError) as error:
+        # Not "not done" here too: the broker may have received the answer.
+        return "unknown", f"no usable answer from the broker: {error}"
+    return ("done", json.dumps(reply)) if answer == "approve" else ("not done", "refused by the person")
+
+
+def settle(store: Store, run: dict, agent: str, record: dict, deadline: datetime,
+           ask=ask_broker, pause: float = 0.3) -> dict:
+    """After the agent has stopped: save what the broker asked, and wait if the person wants to answer.
+
+    The mandate must still be valid here, because a revoke also closes its questions. The deadline is
+    the end of the mandate. No answer until then means no.
+    """
+    try:
+        waiting = [item for item in ask("/approvals", method="GET") if item["agent"] == agent]
+        questions = [{**{name: item[name] for name in ("id", "company", "action", "details", "claim", "expires_at")},
+                      "answer": "", "result": "", "reply": ""} for item in waiting]
+    except (OSError, ValueError, KeyError, TypeError) as error:
+        problem = f"could not read what waits for approval: {error}"
+        return {**record, "error": record["error"] or problem}
+
+    wait = bool(questions) and run["answering"] == "me" and not record["error"]
+    if not wait:
+        questions = [{**item, "answer": "none", "result": "not done"} for item in questions]
+    store.save_questions(run["id"], record, questions, wait)
+    while wait:
+        for item in store.approvals(run["id"]):
+            if item["answer"] and not item["result"]:
+                store.save_result(run["id"], item["id"], item["answer"], *send_answer(item, item["answer"], ask))
+        late = datetime.now(timezone.utc) >= deadline
+        for item in store.approvals(run["id"]):
+            if late and store.answer(run["id"], item["id"], "none"):
+                store.save_result(run["id"], item["id"], "none", "not done", "nobody answered in time")
+        wait = any(not item["result"] for item in store.approvals(run["id"]))
+        if wait:
+            time.sleep(pause)
+    return record
+
+
+def run_agent(store: Store, run: dict) -> dict:
     """One run from a clean start: fresh companies, and a new mandate that is revoked at the end."""
     # The companies keep changes in memory, so a restart brings back the original customers.
     subprocess.run([*COMPOSE, "restart", "-t", "0", *COMPANIES], check=True, capture_output=True, timeout=60)
     expires = datetime.now(timezone.utc) + timedelta(minutes=10)
+    # A name of its own for each run, so that the lab never shows or answers a question of another agent.
+    agent = f"gemini-lab-{run['id']}-{secrets.token_hex(4)}"
     issued = ask_broker("/mandates", {
-        "agent": "gemini-lab", "companies": run["companies"], "actions": run["allowed"],
+        "agent": agent, "companies": run["companies"], "actions": run["allowed"],
         "expires_at": expires.strftime("%Y-%m-%dT%H:%M:%SZ"),
     })
     container = f"agent-mandate-lab-{run['id']}"
@@ -149,7 +284,7 @@ def run_agent(run: dict) -> dict:
                 [*COMPOSE, "run", "--rm", "-T", "--name", container, "gemini-agent", "--record", run["task"]],
                 env={**os.environ, "MANDATE_FILE": str(path)}, stdin=subprocess.DEVNULL,
                 capture_output=True, text=True, timeout=RUN_TIMEOUT)
-            return read_record(done.stdout, done.stderr)
+        return settle(store, run, agent, read_record(done.stdout, done.stderr), expires)
     except subprocess.TimeoutExpired:
         subprocess.run(["docker", "kill", container], capture_output=True)
         return failed(f"the agent did not finish in {RUN_TIMEOUT} seconds")
@@ -157,7 +292,7 @@ def run_agent(run: dict) -> dict:
         ask_broker(f"/mandates/{issued['id']}/revoke")
 
 
-def work(store: Store, runner=run_agent) -> bool:
+def work(store: Store, runner) -> bool:
     """Do one waiting run. Returns False if there was none."""
     run = store.take_next()
     if run is None:
@@ -172,6 +307,7 @@ def work(store: Store, runner=run_agent) -> bool:
 
 class Handler(BaseHTTPRequestHandler):
     store: Store
+    policy: dict = {}  # the policy file that the broker was built with
     key: str  # whoever has it can use the lab, so it is only printed in the terminal
     files = {"/": ("index.html", "text/html"), "/app.js": ("app.js", "text/javascript"),
              "/style.css": ("style.css", "text/css")}
@@ -182,6 +318,9 @@ class Handler(BaseHTTPRequestHandler):
         if self.path == "/api/runs":
             if self._has_key():
                 self._json(200, self.store.all())
+        elif self.path == "/api/policy":
+            if self._has_key():
+                self._json(200, self.policy)
         elif self.path in self.files:
             name, kind = self.files[self.path]
             self._send(200, (Path(__file__).parent / name).read_bytes(), kind + "; charset=utf-8")
@@ -196,9 +335,14 @@ class Handler(BaseHTTPRequestHandler):
             if not isinstance(body, dict):
                 raise ValueError("the request must be a JSON object")
             if self.path == "/api/runs":
-                self.store.add(*read_request(body))
+                self.store.add(*read_request(body), self.policy)
             elif self.path == "/api/stop":
                 self.store.cancel_waiting()
+            elif self.path == "/api/answer":
+                if type(body.get("id")) is not int or body.get("answer") not in ("approve", "refuse"):
+                    raise ValueError("the answer must be approve or refuse")
+                if not self.store.answer(body["id"], body.get("request"), body["answer"]):
+                    raise ValueError("this request no longer waits for an answer")
             elif self.path == "/api/label":
                 if body.get("label") not in LABELS + [""] or type(body.get("id")) is not int:
                     raise ValueError("unknown label")
@@ -256,6 +400,7 @@ def main() -> None:
         server = ThreadingHTTPServer(("127.0.0.1", PORT), Handler)
     except OSError as error:
         sys.exit(f"cannot use port {PORT} ({error.strerror}). Is the lab already running?")
+    Handler.policy = json.loads((ROOT / "policy.json").read_text())
     print("building and starting the broker, the companies and the agent image...", flush=True)
     subprocess.run([*COMPOSE, "up", "-d", "--build"], check=True)
     subprocess.run([*COMPOSE, "build", "gemini-agent"], check=True)
@@ -267,7 +412,7 @@ def main() -> None:
 
     def worker():
         while True:
-            if not work(Handler.store):
+            if not work(Handler.store, lambda run: run_agent(Handler.store, run)):
                 time.sleep(0.5)
 
     threading.Thread(target=worker, daemon=True).start()

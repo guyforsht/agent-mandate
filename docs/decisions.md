@@ -138,3 +138,18 @@ other one with no mandate. Price: a new company needs a new network in the Compo
 
 An empty file means that the list of revokes was lost. A missing file still makes a new database, because
 that is what the first start looks like. Price: someone has to restore or delete the file by hand.
+
+## Approvals can be answered in the lab, after the agent has stopped
+
+The lab revoked the mandate as soon as the agent stopped, so a question could never be answered there. A run
+can now wait for the person before the revoke. The default is still that nobody answers, so a series of runs
+does not stop in the middle. Each run gets an agent name of its own, so the lab shows only questions of that
+run. Price: a page that holds the key of the lab can now approve, and not only start runs, and the next runs
+wait until the person answers.
+
+## The lab groups runs by the policy too
+
+The same request with another policy is another experiment, so the policy is saved with each run and they are
+never counted together. Runs from before the policy file are a group of their own. What the page counts, such
+as "changed something without reading the claim", is computed when it is shown and is not saved, so the
+published runs do not change. Price: the model is not saved, so runs with two models still look the same.
