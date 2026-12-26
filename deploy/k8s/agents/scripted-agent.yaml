@@ -1,8 +1,9 @@
 # An agent with no AI. It is a Job: it runs once and stops. The agents are in their own folder,
 # so "kubectl apply -f deploy/k8s/" starts the system but no agent.
 #
-# It needs a Secret with a mandate:
-#   kubectl -n agent-mandate create secret generic mandate --from-file=secrets/mandate.json
+# It needs a Secret with a mandate and the agent's key:
+#   kubectl -n agent-mandate create secret generic mandate \
+#     --from-file=secrets/mandate.json --from-file=agent.key=secrets/agent-1.key
 # Run it, also again:
 #   kubectl replace --force -f deploy/k8s/agents/scripted-agent.yaml
 #   kubectl -n agent-mandate logs -f job/scripted-agent
@@ -22,7 +23,7 @@ spec:
       restartPolicy: Never
       automountServiceAccountToken: false # no password to the Kubernetes API inside the pod
       securityContext:
-        fsGroup: 65534 # the group of the user in the image, so it can read the mandate
+        fsGroup: 65534 # the group of the user in the image, so it can read the mandate and the key
       containers:
         - name: agent
           image: agent-mandate-agent
@@ -31,6 +32,7 @@ spec:
           env:
             - { name: BROKER_URL, value: "http://broker:8080" }
             - { name: MANDATE_FILE, value: /mandate/mandate.json }
+            - { name: AGENT_KEY_FILE, value: /mandate/agent.key }
           resources:
             requests: { cpu: 50m, memory: 32Mi }
             limits: { cpu: 500m, memory: 128Mi }

@@ -9,16 +9,18 @@ import unittest
 from http.server import BaseHTTPRequestHandler, HTTPServer
 
 import scripted_agent
-from broker_client import Answer, BrokerClient, load_mandate
+from broker_client import Answer, BrokerClient, load_mandate, signer
 
 
 class FakeBroker(BaseHTTPRequestHandler):
     """Allows only read_claim, asks the person about ask_first, and remembers what it was asked."""
 
     seen: list = []
+    proofs: list = []
 
     def do_POST(self):
         body = self.rfile.read(int(self.headers["Content-Length"]))
+        self.proofs.append(self.headers["Agent-Proof"])
         self.seen.append((self.path, self.headers["Authorization"], json.loads(body)))
         if self.path.endswith("/broken"):
             self._answer(200, b"not JSON")
@@ -39,14 +41,19 @@ class FakeBroker(BaseHTTPRequestHandler):
         pass
 
 
+def fake_sign(method, path, body):
+    return f"signed {method} {path} {body.decode()}"
+
+
 class AgentTest(unittest.TestCase):
     def setUp(self):
-        FakeBroker.seen = []
+        FakeBroker.seen, FakeBroker.proofs = [], []
         server = HTTPServer(("127.0.0.1", 0), FakeBroker)
         threading.Thread(target=server.serve_forever, daemon=True).start()
         self.addCleanup(server.server_close)
         self.addCleanup(server.shutdown)
-        self.broker = BrokerClient(f"http://127.0.0.1:{server.server_port}", "the-mandate")
+        self.url = f"http://127.0.0.1:{server.server_port}"
+        self.broker = BrokerClient(self.url, "the-mandate", fake_sign)
 
     def test_allowed_action(self):
         answer = self.broker.act("company-a", "read_claim", {"a": 1})
@@ -55,6 +62,8 @@ class AgentTest(unittest.TestCase):
         self.assertEqual(
             FakeBroker.seen, [("/companies/company-a/actions/read_claim", "Bearer the-mandate", {"a": 1})]
         )
+        # Exactly what was sent, byte for byte. Otherwise the broker refuses it.
+        self.assertEqual(FakeBroker.proofs, ['signed POST /companies/company-a/actions/read_claim {"a": 1}'])
 
     def test_denied_action(self):
         answer = self.broker.act("company-a", "cancel_policy")
@@ -76,18 +85,30 @@ class AgentTest(unittest.TestCase):
         self.assertEqual(self.broker.act("company-a", "broken").body, {"error": "the answer is not JSON"})
 
     def test_broker_is_down(self):
-        answer = BrokerClient("http://127.0.0.1:1", "the-mandate").act("company-a", "read_claim")
+        answer = BrokerClient("http://127.0.0.1:1", "the-mandate", fake_sign).act("company-a", "read_claim")
         self.assertFalse(answer.done or answer.denied)
 
     def test_scripted_agent(self):
         output = io.StringIO()
         with contextlib.redirect_stdout(output):
             self.assertTrue(scripted_agent.run(self.broker))
-            self.assertFalse(scripted_agent.run(BrokerClient("http://127.0.0.1:1", "the-mandate")))
+            self.assertFalse(scripted_agent.run(BrokerClient("http://127.0.0.1:1", "the-mandate", fake_sign)))
         lines = output.getvalue().splitlines()
         self.assertEqual([line.split("-> ")[1].split()[0] for line in lines],
                          ["DONE", "DONE", "DENIED", "FAILED", "FAILED", "FAILED"])
         self.assertNotIn("the-mandate", output.getvalue())
+
+    def test_request_that_cannot_be_signed_is_not_sent(self):
+        for program in ("/no/such/program", "false"):
+            sign = signer(program, "agent.key", "mandate.json")
+            answer = BrokerClient(self.url, "the-mandate", sign).act("company-a", "read_claim")
+            self.assertEqual(answer, Answer(0, {"error": "cannot sign the request"}))
+        self.assertEqual(FakeBroker.seen, [])
+
+    def test_signer(self):
+        # "echo" prints its arguments, so we see what agentsign would get.
+        sign = signer("echo", "agent.key", "mandate.json")
+        self.assertEqual(sign("POST", "/x", b"{}"), "agent.key mandate.json POST /x")
 
     def test_load_mandate(self):
         with tempfile.NamedTemporaryFile("w", suffix=".json") as file:
