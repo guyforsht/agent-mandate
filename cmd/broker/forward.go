@@ -29,8 +29,8 @@ func (b *broker) handleForward(w http.ResponseWriter, r *http.Request) {
 	}
 
 	m, fromMandate := mandate.Check(signedRequest(r, body, token, company, action), b.publicKey, b.db)
-	decision := b.policy.Decide(fromMandate, action)
-	if _, known := b.companies[company]; decision.Outcome != policy.Deny && !known {
+	decision := b.policy.Decide(fromMandate, company, action)
+	if _, known := b.companies[company]; fromMandate.Allowed && !known {
 		decision = policy.Decision{Reason: "unknown company"}
 	}
 	status, details := http.StatusForbidden, ""

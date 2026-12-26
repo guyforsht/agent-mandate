@@ -56,7 +56,7 @@ func (b *broker) handleVerify(w http.ResponseWriter, r *http.Request) {
 	}
 
 	m, fromMandate := mandate.Check(signedRequest(r, body, req.Mandate, req.Company, req.Action), b.publicKey, b.db)
-	decision := b.logDecision(m.ID, req.Company, req.Action, b.policy.Decide(fromMandate, req.Action))
+	decision := b.logDecision(m.ID, req.Company, req.Action, b.policy.Decide(fromMandate, req.Company, req.Action))
 	writeJSON(w, http.StatusOK, verifyResponse{Allowed: decision.Outcome == policy.Allow, Reason: decision.Reason})
 }
 

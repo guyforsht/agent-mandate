@@ -214,7 +214,7 @@ func (b *broker) recheck(a store.Approval, claim string, now time.Time) policy.D
 	if _, known := b.companies[a.Company]; !known {
 		return policy.Decision{Reason: "unknown company"}
 	}
-	if b.policy[a.Action] == policy.Deny { // also when the action is no longer in the policy
+	if b.policy.Rule(a.Company, a.Action) == policy.Deny { // also when it is no longer in the policy
 		return policy.Decision{Reason: "denied by the policy"}
 	}
 	if claim != a.Claim {

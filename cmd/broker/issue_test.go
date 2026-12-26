@@ -38,7 +38,9 @@ func newTestStore(t *testing.T) *store.Store {
 }
 
 // allowAll leaves the decision to the mandate, for tests that are not about the policy.
-var allowAll = policy.Policy{"read_claim": policy.Allow, "update_address": policy.Allow, "cancel_policy": policy.Allow}
+var allowAll = policy.Policy{"company-a": everything, "company-b": everything, "company-x": everything}
+
+var everything = policy.Rules{"read_claim": policy.Allow, "update_address": policy.Allow, "cancel_policy": policy.Allow}
 
 // newTestBroker returns a broker that knows dana and yossi.
 func newTestBroker(t *testing.T) *broker {

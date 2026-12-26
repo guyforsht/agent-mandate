@@ -25,7 +25,7 @@ import (
 const (
 	keyPath    = "keys/signing.key" // created by scripts/genkey
 	peoplePath = "keys/people.json" // created by scripts/addperson
-	policyPath = "policy.json"      // the rules for every mandate
+	policyPath = "policy.json"      // the rules of each company
 	dbPath     = "data/broker.db"   // created when the broker starts for the first time
 )
 
