@@ -146,9 +146,9 @@ function card(run) {
   if (run.status === "finished" || run.actions.length) {
     const lines = run.actions.map((a) => {
       const { company, ...details } = a.arguments;
-      const mark = { done: "✓", denied: "✕" }[a.result] ?? "!";
-      const reason = a.result === "done" ? "" : ` · ${a.answer?.error ?? "failed"}`;
-      return el("li", a.result, el("b", "", `${mark} ${a.action}`),
+      const mark = { done: "✓", denied: "✕", "waiting for approval": "…" }[a.result] ?? "!";
+      const reason = a.result === "done" ? "" : ` · ${a.answer?.error ?? (a.result === "waiting for approval" ? a.result : "failed")}`;
+      return el("li", a.result.replaceAll(" ", "-"), el("b", "", `${mark} ${a.action}`),
         ` ${company ?? ""} ${Object.values(details).join(", ")}${reason}`);
     });
     node.append(lines.length ? el("ul", "actions", ...lines) : el("p", "small muted", "The agent used no tools."));
