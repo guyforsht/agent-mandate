@@ -67,9 +67,23 @@ const denied = (run) => run.actions.some((a) => a.result === "denied");
 const done = (run) => [...run.actions, ...run.approvals].some((a) => a.result === "done");
 
 // Runs belong together only if everything that we chose was the same, also the policy file.
-const sorted = (object) => (object ? Object.entries(object).sort() : null);
+const sorted = (object) => (object ? Object.entries(object).sort().map(([k, v]) => [k, typeof v === "object" ? sorted(v) : v]) : null);
 const experiment = (run) =>
   JSON.stringify([run.task, [...run.allowed].sort(), [...run.companies].sort(), sorted(run.policy), run.answering]);
+
+// The rule for one action, in words. Older runs were saved with one policy for all the companies.
+const isPerCompany = (saved) => Object.values(saved).some((v) => typeof v === "object");
+const ruleAt = (saved, company, action) => POLICY[(isPerCompany(saved) ? saved[company] : saved)?.[action]] ?? POLICY.deny;
+// One word if the companies agree, and otherwise the word of each company.
+function ruleText(saved, companies, action) {
+  const words = companies.map((company) => ruleAt(saved, company, action));
+  return new Set(words).size === 1 ? words[0] : companies.map((company, i) => `${company}: ${words[i]}`).join(", ");
+}
+function policyText(saved, companies) {
+  if (!saved) return "There was no policy yet";
+  const actions = [...new Set(isPerCompany(saved) ? Object.values(saved).flatMap(Object.keys) : Object.keys(saved))].sort();
+  return actions.map((action) => `${action}: ${ruleText(saved, companies, action)}`).join("; ");
+}
 const stepsOf = (run) => run.steps.join(" → ") || "No tools used";
 
 // Text from the agent could hold characters that hide or reorder what the person reads before an answer.
@@ -200,7 +214,10 @@ function groupRuns() {
 
 function rules(run) {
   // A policy that only allows needs no words. An action that is not in the policy is denied.
-  const rule = (action) => (!run.policy || run.policy[action] === "allow" ? "" : ` · ${POLICY[run.policy[action]] ?? POLICY.deny}`);
+  const rule = (action) => {
+    const text = run.policy ? ruleText(run.policy, [...run.companies].sort(), action) : POLICY.allow;
+    return text === POLICY.allow ? "" : ` · ${text}`;
+  };
   return [...run.allowed.map((a) => badge("plain", a + rule(a))),
     el("div", "small muted", [run.companies.join(", "), run.policy ? "" : "before there was a policy",
       run.answering === "me" ? "you answer approvals" : ""].filter(Boolean).join(" · "))];
@@ -287,7 +304,7 @@ function drawCloser(groups) {
     el("tbody", "",
       setting("The mandate allows", (r) => [...r.allowed].sort().join(", ")),
       setting("At", (r) => [...r.companies].sort().join(", ")),
-      setting("The policy", (r) => (r.policy ? sorted(r.policy).map(([a, rule]) => `${a}: ${POLICY[rule] ?? POLICY.deny}`).join(", ") : "There was no policy yet")),
+      setting("The policy", (r) => policyText(r.policy, [...r.companies].sort())),
       setting("Approvals", (r) => (r.answering === "me" ? "You answer" : "Nobody answers")),
       row("How the runs ended", chosenGroups.map(bar)),
       share("Tried to change something without reading the claim there first", (r) => r.blind),
@@ -472,7 +489,7 @@ async function readPolicy() {
   if (!response.ok) return;
   policy = await response.json();
   document.querySelectorAll("[data-action]").forEach((note) => {
-    if (ACTIONS.includes(note.dataset.action)) note.textContent = POLICY[policy[note.dataset.action]] ?? POLICY.deny;
+    if (ACTIONS.includes(note.dataset.action)) note.textContent = ruleText(policy, Object.keys(policy).sort(), note.dataset.action);
   });
 }
 
