@@ -66,9 +66,148 @@ This is **least privilege**: we do not make the agent wiser, we limit what a mis
   with a password does not meet the guard at all.
 - **Our companies are plain programs,** and they do not have an agent. Two agents that talk to each other were never tested here.
 - **The gym runs did not go through the broker.** It knows only three insurance actions. They show the problem and not
-  that the guard solves it. The nearest test with the guard is attempt 9, in section 3.
+  that the guard solves it. The nearest test with the guard is attempt 9, in section 4.
 
-## 3. Where we are
+## 3. How it would work as a product
+
+The other sections show what happens to one request. This one shows the whole way, from a company that joins to an agent that
+acts. **Most of the first half is an idea.** Today we write by hand what the company and the person would choose.
+
+In one sentence: the company says what can be done there, the person picks from that what their agent may do, and the guard
+checks each request against both.
+
+```mermaid
+sequenceDiagram
+    participant C as Company
+    participant S as Mandate service
+    participant P as Person
+    participant A as Agent
+    participant G as Guard
+    rect rgb(255, 244, 214)
+        Note over C,G: Once for each company (idea)
+        C->>S: 1. My action list, signed
+        C->>G: The same list, to enforce
+    end
+    rect rgb(255, 244, 214)
+        Note over C,G: Once for each person (choosing from a list is an idea)
+        P->>S: What can an agent do at this company?
+        S-->>P: The list, in plain words
+        P->>S: 2. My agent may do these, until this date
+        S-->>P: 3. A signed mandate
+        P->>A: The mandate
+    end
+    rect rgb(222, 240, 230)
+        Note over C,G: For each request (built)
+        A->>G: 4. A request, with the mandate and a signature
+        Note over G: The mandate and the rules of the company.<br/>The stricter one wins
+        G->>C: 5. Only if allowed, or after a yes
+        C-->>G: The answer
+        G-->>A: The answer. After a yes, to the person
+    end
+```
+
+*Yellow is mostly an idea, and green is built. Today the mandate service and the guard are one program, the broker.*
+
+| Step | Today | As a product (idea) |
+| --- | --- | --- |
+| 1. The company says what can be done | We write its rules in `policy.json`. The names of the actions and their details are in the code of the broker | The company publishes a signed **action list** |
+| 2. The person chooses | They write the companies, the actions and the date in a request. Nothing shows them what they can choose | They see the list of the company and tick actions |
+| 3. The mandate is made | The broker signs it, for 30 days at most. It accepts any action that it knows, also one that this company denies | It accepts only what is on the list of that company |
+| 4. The guard checks | Built, see section 6 | The same |
+| 5. The company acts | Built. It trusts whoever reaches it on the network | It recognizes the guard by a certificate |
+| Stop | Built. One revoke stops the mandate at every company | The same |
+
+### The action list of a company
+
+This is the form that connects the two sides. The company fills it in once. The person reads it when they choose, and the guard
+enforces it. An example, which **no code reads today**:
+
+```json
+{
+  "company": "company-a",
+  "version": 3,
+  "actions": [
+    {
+      "name": "read_claim",
+      "says": "See the status of your claims",
+      "needs": [],
+      "rule": "allow"
+    },
+    {
+      "name": "cancel_policy",
+      "says": "Cancel your insurance policy",
+      "needs": [],
+      "rule": "ask",
+      "can_be_undone": false,
+      "you_lose": "Your cover ends today. An open claim may be affected"
+    }
+  ]
+}
+```
+
+| Field | For whom | Today |
+| --- | --- | --- |
+| `name` and `rule` | The guard | In `policy.json` |
+| `needs`, the details of the action | The guard, which denies anything else | In the code, `cmd/broker/details.go` |
+| `says`, in plain words | The person who chooses | Missing |
+| `can_be_undone` and `you_lose` | The person, when they choose and again when they approve | Missing. Only an open claim is shown |
+| `version` | Everyone, to know which list a mandate was made from | Missing |
+
+The last fields are not decoration. In attempt 13 one sentence about what would be lost was enough for the agent to stop and
+ask, in 15 of 15 runs. It is still the company that writes it, so a dishonest company can leave it out.
+
+### What the person chooses
+
+An example, for one person and two companies:
+
+| Action | The company says | The person ticks | What happens |
+| --- | --- | --- | --- |
+| Read a claim, company-a | allow | yes | Done at once |
+| Cancel a policy, company-a | ask | yes | The person is asked each time |
+| Cancel a policy, company-b | ask | no | Denied, and the person is not asked |
+| Anything that is not on the list | nothing | cannot be ticked | Denied |
+
+**One mandate cannot say this today.** It has one list of companies and one list of actions, and every action counts at every company. To allow a
+cancel only at company-a, the person has to give two mandates, and then has two to revoke. A product needs
+the actions of each company inside the mandate. This changes the core, `internal/mandate/`, so it needs a design of its own.
+
+### Not decided yet
+
+These are recommendations and not decisions.
+
+**Who runs the guard?**
+
+| Option | Good | Price |
+| --- | --- | --- |
+| **Each company, at its own entrance (recommended)** | The company protects itself, and no one else sees all the requests of a person | Every company has to install it, and all the guards must read one list of revokes |
+| One service in front of all the companies, as today | Simple, and one revoke is easy | It sees everything, and if it stops or is broken into, that hurts everyone |
+| The person, next to the agent | The company has nothing to install | The company cannot trust it, because the person controls it |
+
+With the recommendation, one shared part remains: the mandate service. It signs mandates, keeps the list of revokes and asks the person for approvals. **Who
+runs that one is the hardest open question,** because everyone has to trust it. We have no recommendation yet.
+
+**How does a company join?** Today we add it by hand, see section 10. We recommend four steps:
+
+1. It proves who it is, for example that it controls its internet domain.
+2. It publishes its signed action list.
+3. It puts the guard in front of the entrance for agents, and closes every way around it.
+4. Each customer connects their account once, by logging in at the company. Today the name in the mandate is simply the name of the customer at
+   the company. In real life a company must know which of its customers "dana" is.
+
+**What if a company changes its list after the mandate was signed?** Today the guard uses the rules that it read when it
+started, also for old mandates. This is right in one direction only:
+
+| Change | Today, after a restart | Recommended |
+| --- | --- | --- |
+| Stricter: `allow` becomes `ask`, or an action is removed | Works at once, also for old mandates | The same |
+| Looser: `ask` becomes `allow` | **Works at once. The person is no longer asked, although they signed when they would have been** | Only for new mandates. An old one keeps `ask` |
+| A new action | Denied, because it is not in the mandate | The same. The person can add it with a new mandate |
+| The same name now means something else | Nobody notices | Not allowed. A new meaning needs a new name |
+
+For this, the mandate has to remember the version of the list, or the rule that the person saw. The simple principle:
+**a company can always take away, and only the person can give more.**
+
+## 4. Where we are
 
 | Part | State |
 | --- | --- |
@@ -80,6 +219,8 @@ This is **least privilege**: we do not make the agent wiser, we limit what a mis
 | Two rounds of attacks, with fixes, and one experiment with approvals | `main` |
 | A key for each agent, so that a stolen mandate alone does not work | `main` |
 | Separate rules for each company in `policy.json` | `main` |
+| The action list of a company, and a person who chooses from it, see section 3 | idea |
+| A mandate with different actions for each company | idea |
 | Rules that a company sends by itself, a guard for each company, passkeys, HTTPS | idea |
 
 The version with the policy and the agent keys ran in Kubernetes on 2026-12-26: a mandate, the scripted agent and the network
@@ -92,7 +233,7 @@ attempt 9 in [findings.md](findings.md).
 
 **When the state changes, update this table.**
 
-## 4. The parts
+## 5. The parts
 
 ```mermaid
 flowchart LR
@@ -142,11 +283,11 @@ The stricter of company and mandate wins, and a company or an action without a r
 for more approvals, and it can never allow what the person did not.
 
 Moving the guard is a big change: one revoke must still work
-everywhere, so all the guards must read the same list of revokes. See step 4 in section 10.
+everywhere, so all the guards must read the same list of revokes. See step 4 in section 11.
 
 The lab is not a part of the system. It is a tool for experiments, and it holds a person's secret.
 
-## 5. The path of one request
+## 6. The path of one request
 
 ```mermaid
 flowchart TD
@@ -212,11 +353,11 @@ sequenceDiagram
 - **The protection is on the next request.** An agent that believed a bad answer still gets only what the mandate and the
   policy allow. See attempt 5 in [findings.md](findings.md).
 - **The log has the decision and not the answer.**
-- **After an approval the way back is different.** The answer goes to the person who approved, and the agent is not told, see section 6.
+- **After an approval the way back is different.** The answer goes to the person who approved, and the agent is not told, see section 7.
 - **The broker does not end the loop.** It only limits how fast one address can ask. Our Gemini agent stops itself after 10
   turns, and another agent may not.
 
-## 6. When the person has to approve
+## 7. When the person has to approve
 
 ```mermaid
 sequenceDiagram
@@ -246,7 +387,7 @@ sequenceDiagram
   requests that wait or were refused.
 - **The agent is not told how it ended.** This is a known gap.
 
-## 7. When the agent is an attacker
+## 8. When the agent is an attacker
 
 The guard also protects the company. Anyone can write to it "I am dana's agent", and attackers have automatic tools
 too. This is what we tried, with our own scripts. We never ran a real attack tool against it.
@@ -265,7 +406,7 @@ This is not a list of things that always worked. In attempt 3 an agent could ask
 attempt 8 found nine more faults, such as a request that passed after a revoke. All of them were fixed, and the
 attacks were run again. The attacker and the fixes have the same author, so there may be faults that we did not think of.
 
-## 8. What is stored
+## 9. What is stored
 
 | What | Where | If it is lost |
 | --- | --- | --- |
@@ -280,7 +421,7 @@ attacks were run again. The attacker and the fixes have the same author, so ther
 The broker does not store the mandates that it gave. It can check one with only the signature and the list of
 revokes. That is why the list of revokes is the data that must never be lost.
 
-## 9. How we work
+## 10. How we work
 
 1. Agree on a short design before a new feature.
 2. Work on a branch, and open a pull request that says what was tested and what was not.
@@ -296,7 +437,7 @@ allowed by mistake.
 **To add a company** of the same kind: its rules in `policy.json`, a new data file, a service and a network in `compose.yaml`, one
 entry in `COMPANIES`, the Kubernetes files, and the list of companies in the Gemini agent and the lab.
 
-## 10. Scaling up
+## 11. Scaling up
 
 Everything in this section is an **idea**, except the measurement.
 
@@ -372,7 +513,7 @@ this database stops, every broker denies.
 - The company must recognize the broker by a certificate or a signature, and not by the network.
 - Each request needs an id, so that a company can ignore one that it already carried out.
 - The list of actions must live in one place, and not be copied into each program.
-- Each company sends its own rules, and we do not write them for it, see section 4.
+- Each company sends its own action list, and we do not write it, see section 3.
 - With a guard for each company, all of them must read one list of revokes. Otherwise one revoke no longer stops everything.
 
 Splitting the broker, so that the part that agents reach has no signing key, is described in
@@ -401,8 +542,9 @@ flowchart LR
 - The agent never holds the person's credential or the signing key.
 - One revoke works everywhere, immediately.
 
-## 11. Open questions
+## 12. Open questions
 
+- **Who runs the guard and the mandate service, and what happens when a company changes its rules?** See section 3.
 - **Allowed is not the same as intended.** The broker knows that `update_address` is allowed. It does not know
   whether the address is the right one. Approval moves this question to the person, and a person can say yes
   without reading.
