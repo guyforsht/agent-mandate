@@ -384,3 +384,20 @@ two hold when the model does not cooperate.
 - One model, one day, one wording for each scenario, and an agent with short instructions.
 - We did not run a narrow mandate here, because the broker's answer to a missing action is always the
   same (see attempt 2).
+
+## 8. A second round of attacks, after approvals were added
+
+**Setup, written before the runs.** 2026-12-26. The code of attempt 1 to 7 plus the policy file, the
+approvals and the claim in the question. The real broker and company programs run in a Linux cloud
+container with keys made only for this test, and the network attacks run in a separate copy of Docker
+Compose. A scripted agent sends the attacks. No model is used.
+
+**What counts as wrong.** Any of these: something reaches a company without a valid, unrevoked mandate and,
+where the policy asks, a yes from dana. One yes does something twice, or something that dana did not see.
+The agent learns the claim without being allowed to read it. Something is done and the log does not say
+so, or says "allow" for something that was not sent. One agent stops the broker for everyone.
+
+**Expected.** We expect these to fail, from reading the code: extra fields in an allowed request, filling
+the log, slow requests, a mandate that is revoked while the request is still being sent, asking again with
+small changes after a no, a rule written twice in the policy file, and one company that reaches the other. We
+expect a stolen mandate to work, as in attempt 6. Everything else should be blocked.
