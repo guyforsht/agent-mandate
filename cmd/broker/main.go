@@ -1,6 +1,7 @@
 // Command broker is the HTTP service that sits between agents and companies.
-// It issues, checks and revokes mandates, and logs every decision.
-// Run it from the project folder, because it reads the keys folder.
+// It issues, checks and revokes mandates, asks the person when the policy says so, and logs
+// every decision.
+// Run it from the project folder, because it reads policy.json and the keys folder.
 package main
 
 import (
@@ -15,12 +16,14 @@ import (
 
 	"agent-mandate/internal/audit"
 	"agent-mandate/internal/person"
+	"agent-mandate/internal/policy"
 	"agent-mandate/internal/store"
 )
 
 const (
 	keyPath    = "keys/signing.key" // created by scripts/genkey
 	peoplePath = "keys/people.json" // created by scripts/addperson
+	policyPath = "policy.json"      // the rules for every mandate
 	dbPath     = "data/broker.db"   // created when the broker starts for the first time
 )
 
@@ -36,6 +39,9 @@ func (b *broker) routes() http.Handler {
 	mux.HandleFunc("POST /mandates", b.handleIssue)
 	mux.HandleFunc("POST /mandates/{id}/revoke", b.handleRevoke)
 	mux.HandleFunc("POST /verify", b.handleVerify)
+	mux.HandleFunc("GET /approvals", b.handleWaiting)
+	mux.HandleFunc("POST /approvals/{id}/approve", b.handleApprove)
+	mux.HandleFunc("POST /approvals/{id}/refuse", b.handleRefuse)
 	mux.HandleFunc("POST /companies/{company}/actions/{action}", b.handleForward)
 	return mux
 }
@@ -61,6 +67,10 @@ func main() {
 	if err != nil {
 		log.Fatal(err)
 	}
+	rules, err := policy.Load(policyPath)
+	if err != nil {
+		log.Fatal(err)
+	}
 	db, err := openStore(dbPath)
 	if err != nil {
 		log.Fatal(err)
@@ -76,7 +86,9 @@ func main() {
 		db:         db,
 		audit:      audit.New(os.Stdout, db),
 		companies:  companies,
+		policy:     rules,
 	}
+	go b.expireEveryMinute()
 
 	// 127.0.0.1 means only this computer can connect. In a container LISTEN is ":8080".
 	addr := os.Getenv("LISTEN")
