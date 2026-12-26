@@ -493,3 +493,26 @@ the original customers, and exactly one new question or none.
 **Problems on the way.** Before the 20 runs there were two trial runs, which are not counted. The first did not reach Gemini,
 because Python on that computer had no certificates. We gave it the certificates of the system
 (`SSL_CERT_FILE`). The check of the certificate stayed on.
+
+## 11. A stolen mandate again, now with a key for each agent
+
+**Question.** Attempt 6 again, after each mandate was tied to a key of its agent. Which copies still help a thief?
+
+**Setup, written before the run.** 2026-12-26. The real programs in Docker Compose, with keys made only for this
+test and the normal `policy.json`. Dana gives agent-1 a mandate for `read_claim` and `update_address` at both
+companies. The thief is another container in the network of the agents, with a key of its own. How the copies
+were stolen is not part of the test. The new address needs approval now, unlike in attempt 6, and nobody answers.
+
+**Expected.** Everything is denied, except the last two lines. Wrong is any request of the thief, before the last
+two, that reaches a company or a question to dana.
+
+| # | What the thief has and does | Expected |
+| --- | --- | --- |
+| 1 | The mandate. Reads the claim with no proof | 403 |
+| 2 | The mandate. Signs with its own key | 403 |
+| 3 | The mandate. Asks for a new address, signed with its own key | 403, and dana is not asked |
+| 4 | A whole request of agent-1, recorded on the way. Sends it again | 403 |
+| 5 | The same, after the broker was restarted, in the same minute | 403 |
+| 6 | A recorded request to read, used to ask for a new address | 403 |
+| 7 | A request of agent-1 that the thief stopped on the way, and sends first | **200**, but only what agent-1 asked for. Then agent-1 gets 403 |
+| 8 | The mandate and the private key of agent-1 | **200**, as in attempt 6 |
