@@ -24,7 +24,7 @@ exist. Every company and customer in it is invented, and the companies here are 
 
 - **Lets the person choose from a list.** Each company says what an agent can do there. The person answers for each action: alone, ask me, or no.
 - **Limits the agent.** An action that the mandate does not allow never reaches the company.
-- **Limits each payment.** For example: up to 100 alone, up to 300 after a yes, and never more. Nothing counts the payments together yet.
+- **Limits payments.** For example: alone up to 100 each time and 300 in total, after a yes up to 500 and 1,000 in total, and never more.
 - **Asks before a risky action.** Cancelling a policy waits for the person's yes. The question shows what the
   agent did not say, such as an open claim.
 - **Makes a stolen mandate useless on its own.** The agent signs every request with its own key, and each signature
@@ -157,7 +157,7 @@ The whole design is in [docs/design.md](docs/design.md), and the reason and the 
 - **A person is only as safe as their secret,** and an approval only as good as their attention.
 - **The authority is trusted completely.** Whoever controls it can sign any mandate. The broker cannot, but whoever controls it can send anything to
   the companies.
-- **Many small payments.** The limit is for each payment, so an agent can pay a small amount many times.
+- **A total for each mandate.** Two mandates are two budgets, and nothing counts all the companies together.
 - **It is a local demo.** No real money moves. There is no HTTPS.
 
 The attackers, what stops each one and all the open risks are in the [threat model](docs/threat-model.md). Three of the flaws

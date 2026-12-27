@@ -57,7 +57,7 @@ broker --(revoked? ask the person)--> authority --(signed approval)--> broker
 | `internal/form/`, `companies/` | The form of each company: its actions, the details of each one, and its rule |
 | `internal/money/` | Amounts, always a text such as `49.90` and never a number with a fraction |
 | `internal/policy/` | How the rules of a company combine with a mandate |
-| `internal/store/`, `internal/audit/` | SQLite (revokes, approvals, reports and events), and the audit log |
+| `internal/store/`, `internal/audit/` | SQLite (revokes, approvals, payments, reports and events), and the audit log |
 | `internal/person/` | Recognizes a person by their secret |
 | `internal/detect/` | Finds signs of an attack in the log. It only reports, and never blocks |
 | `cmd/authority/` | The person's side, with the signing key. For people: `GET /forms`, `POST /mandates`, `/mandates/{id}/revoke`, `/approvals/{id}/approve` or `/refuse`, `GET /approvals`, and the reports about blocked requests: `GET /reports`, `POST /reports/close` or `/revoke`. For brokers, on another port: `POST /revocations`, `/questions`, `/attempts` |
@@ -104,7 +104,8 @@ hour is a no.
 - The agent's public key is taken from the verified mandate, never from the proof. A mandate without a key
   is denied, and a proof works once.
 - A person agrees to the text of an action, and not to its name. The mandate has a fingerprint of it, and a different one is denied.
-- A payment without a limit in the mandate is denied. The limit of the person can be lower than the one of the company, and never higher.
+- A payment without a limit and a total in the mandate is denied. The limit of the person for one payment can be lower than the one of the company, and never higher.
+- A payment is checked against the total and saved in one step, before it is sent. It is given back only after a clear no (4xx) from the company.
 - The customer is taken from the verified mandate, never from what the agent wrote.
 - Issuing, revoking and approving need the person's credential, which the agent must never have.
   An agent can never approve its own request.
