@@ -72,6 +72,12 @@ func (a *Authority) handleIssue(w http.ResponseWriter, r *http.Request) {
 		web.WriteError(w, http.StatusInternalServerError, "could not issue the mandate")
 		return
 	}
+	// Without this, the mandate would stay when the person revokes everything of this agent.
+	if err := a.DB.SaveMandate(id, name, req.Agent, agentKey); err != nil {
+		log.Printf("%v", err)
+		web.WriteError(w, http.StatusInternalServerError, "could not issue the mandate")
+		return
+	}
 	// A mandate that is not in the log is not handed out.
 	if err := a.Audit.Issued(id, name, req.Agent); err != nil {
 		log.Printf("log issue: %v", err)
