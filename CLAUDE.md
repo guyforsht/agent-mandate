@@ -4,6 +4,8 @@ A layer that sits between a person's AI agent and companies. The person gives th
 signed mandate: which actions, at which companies, and until when. The layer checks every
 request against the mandate, and the person can revoke it once, for every company.
 
+Code, comments, commit messages, docs and pull requests are in English.
+
 This is a learning and portfolio project, not a product. Similar protocols and products
 already exist, so never describe it as new or first. All companies, people and data in it are
 fictional.
@@ -11,30 +13,19 @@ fictional.
 The five original stages are done. Work now is new features, fixes and experiments.
 `README.md` describes what exists, and `docs/running.md` how to run it.
 
-## Working with me
-
-- I am a third-year software engineering student. I know Python and Java, and I am learning Go,
-  security and infrastructure through this project.
-- **Talk to me in simple Hebrew.** Code, comments, commit messages, docs and pull requests are
-  in English.
-- Tell me when I am wrong. Never say that something works unless you ran it, and say what you
-  did not run.
-- When there is a real design decision, show me the options and the tradeoff, recommend one, and
-  let me choose. Record the choice in `docs/decisions.md` in a few lines, with its price.
-- I must be able to explain `internal/mandate/` without help. When a change touches it, walk me
-  through the important lines, then ask me three interview-style questions and correct my
-  answers honestly. Keep other explanations short.
-
 ## How a change is made
 
 1. Before a new feature, agree with me on a short design: what it does, what it does not do, and
    how it can fail. A small fix does not need this.
 2. Work on a separate branch, never directly on `main`. One topic per branch, in small commits
    with clear messages.
-3. Commit and push to that branch without asking. Open a pull request that says what changed,
+3. For a real design decision, compare the options and the tradeoff first. Record the choice in
+   `docs/decisions.md` in a few lines, with its price.
+4. Never say that something works unless you ran it, and say what you did not run.
+5. Commit and push to that branch without asking. Open a pull request that says what changed,
    why, and what was tested.
-4. **Merge only with my approval**, for each pull request.
-5. Update the docs in the same pull request: `README.md` and `docs/running.md` if behavior or commands changed, and
+6. **Merge only with my approval**, for each pull request.
+7. Update the docs in the same pull request: `README.md` and `docs/running.md` if behavior or commands changed, and
    `docs/decisions.md` if a decision was made.
 
 Ask me before you:
@@ -132,7 +123,7 @@ python3 -m unittest discover lab
 
 ## Experiments
 
-My posts rely on the published experiments, so **do not change them or their results**: the seven
+The published experiments are a record, so **do not change them or their results**: the seven
 attempts in `docs/findings.md`, their summary in `README.md`, and the runs in `data/lab.db`.
 
 - A new run is a new, dated section in `docs/findings.md`, even when it repeats an old scenario or
@@ -153,5 +144,5 @@ attempts in `docs/findings.md`, their summary in `README.md`, and the runs in `d
 
 ## Out of scope unless I ask
 
-Real companies, real people or real personal data, payments, a full OAuth server, a user interface
+Real companies, real people or real personal data, real payments, a full OAuth server, a user interface
 beyond the lab, cloud deployment, Helm, service mesh, high availability.

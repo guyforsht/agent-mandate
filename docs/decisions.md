@@ -34,7 +34,7 @@ when a revoked id can be forgotten. Tradeoff: long tasks need a new mandate ever
 The list stores the person together with the id, so a revoke by someone else matches nothing.
 The broker does not need to remember every mandate it issued, and a person can still revoke
 after a restart. Tradeoff: the broker cannot say "no such mandate" when the id is misspelled, so it answers
-"revoke recorded" and not "revoked". Look at this again in stage 2: with SQLite the broker
+"revoke recorded" and not "revoked". Look at this again later: with SQLite the broker
 could remember who owns each mandate and report an unknown id.
 
 ## No log line, no action
@@ -197,8 +197,8 @@ experiments can still be compared.
 ## The tests run on GitHub for every pull request
 
 GitHub Actions runs the Go and Python tests, so a broken change is seen before a merge. It has no secret, may only read the
-code, and its actions are pinned to a commit. Price: it uses the free monthly allowance of a private repository, and the
-pinned versions have to be updated by hand. `scripts/demo.sh` is still run by hand, because it needs Docker and takes longer.
+code, and its actions are pinned to a commit. Price: the pinned versions have to be updated by hand.
+`scripts/demo.sh` is still run by hand, because it needs Docker and takes longer.
 
 ## A mandate holds the actions of each company, and the rule at the time of signing
 
