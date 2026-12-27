@@ -35,7 +35,7 @@ func (b *broker) handleAlerts(w http.ResponseWriter, r *http.Request) {
 	secret, _ := strings.CutPrefix(r.Header.Get("Authorization"), "Bearer ")
 	company, ok := b.readers.Identify(secret)
 	if !ok {
-		b.refuse(w, http.StatusUnauthorized, "read alerts", "", "a valid company secret is required")
+		b.refuse(w, http.StatusUnauthorized, "read alerts", "a valid company secret is required")
 		return
 	}
 	denials, err := b.db.Denials(company, time.Now().Add(-alertsTime))
@@ -46,4 +46,12 @@ func (b *broker) handleAlerts(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	web.WriteJSON(w, http.StatusOK, detect.Alerts(company, denials))
+}
+
+// refuse logs and answers a request that is not from an agent and is not accepted.
+func (b *broker) refuse(w http.ResponseWriter, status int, operation, reason string) {
+	if err := b.audit.Refused(operation, "", reason); err != nil {
+		log.Printf("log refusal: %v", err)
+	}
+	web.WriteError(w, status, reason)
 }

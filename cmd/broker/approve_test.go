@@ -1,7 +1,6 @@
 package main
 
 import (
-	"bytes"
 	"encoding/json"
 	"io"
 	"net/http/httptest"
@@ -10,6 +9,7 @@ import (
 	"time"
 
 	"agent-mandate/internal/audit"
+	"agent-mandate/internal/authority"
 	"agent-mandate/internal/details"
 	"agent-mandate/internal/mandate"
 	"agent-mandate/internal/policy"
@@ -25,32 +25,24 @@ var allActions = []string{"read_claim", "update_address", "cancel_policy"}
 
 // newAskingBroker returns a broker with the policy of the project, one company, and a mandate
 // from dana that allows everything there.
-func newAskingBroker(t *testing.T) (b *broker, company *fakeCompany, logged *bytes.Buffer, id, token string) {
+func newAskingBroker(t *testing.T) (b *system, company *fakeCompany, logged *logBuffer, id, token string) {
 	t.Helper()
-	b, company, logged = newTestBroker(t), &fakeCompany{}, &bytes.Buffer{}
+	b, company, logged = newTestBroker(t), &fakeCompany{}, &logBuffer{}
 	rules, err := policy.Load("../../policy.json")
 	if err != nil {
 		t.Fatal(err)
 	}
-	b.policy = rules
-	b.audit = audit.New(logged, b.db)
+	b.usePolicy(rules)
+	b.logTo(logged)
 	b.companies = map[string]string{"company-a": startCompany(t, company)}
 	id, token = issueFor(t, b, []string{"company-a"}, allActions)
 	return b, company, logged, id, token
 }
 
-func get(b *broker, path, authorization string) *httptest.ResponseRecorder {
-	req := httptest.NewRequest("GET", path, nil)
-	req.Header.Set("Authorization", authorization)
-	rec := httptest.NewRecorder()
-	b.routes().ServeHTTP(rec, req)
-	return rec
-}
-
-func waitingFor(t *testing.T, b *broker, secret string) []approvalResponse {
+func waitingFor(t *testing.T, b *system, secret string) []authority.Waiting {
 	t.Helper()
 	rec := get(b, "/approvals", "Bearer "+secret)
-	var list []approvalResponse
+	var list []authority.Waiting
 	if err := json.Unmarshal(rec.Body.Bytes(), &list); err != nil || rec.Code != 200 {
 		t.Fatalf("list: %d %s", rec.Code, rec.Body)
 	}
@@ -58,7 +50,7 @@ func waitingFor(t *testing.T, b *broker, secret string) []approvalResponse {
 }
 
 // ask sends a request that must wait for approval, and returns its id.
-func ask(t *testing.T, b *broker, token, path, body string) string {
+func ask(t *testing.T, b *system, token, path, body string) string {
 	t.Helper()
 	rec := post(b, path, "Bearer "+token, body)
 	var got waitingResponse
@@ -174,23 +166,25 @@ func TestWhoMayAnswer(t *testing.T) {
 // Dana said yes, but something changed while the request was waiting.
 func TestApprovalIsNotEnough(t *testing.T) {
 	tests := map[string]struct {
-		change func(t *testing.T, b *broker, mandateID string)
+		change func(t *testing.T, b *system, mandateID string)
 		reason string
 	}{
-		"mandate revoked": {func(t *testing.T, b *broker, id string) {
-			if err := b.db.Revoke("dana", id); err != nil {
+		"mandate revoked": {func(t *testing.T, b *system, id string) {
+			if err := b.home.DB.Revoke("dana", id); err != nil {
 				t.Fatal(err)
 			}
 		}, "mandate revoked"},
-		"company removed": {func(_ *testing.T, b *broker, _ string) { b.companies = nil }, "unknown company"},
-		"policy now denies": {func(_ *testing.T, b *broker, _ string) {
+		"company removed": {func(_ *testing.T, b *system, _ string) { b.companies = nil }, "unknown company"},
+		"policy now denies": {func(_ *testing.T, b *system, _ string) {
 			b.policy = policy.Policy{"company-a": {"cancel_policy": policy.Deny}, "company-b": everything}
 		}, "denied by the policy"},
-		"action not in policy": {func(_ *testing.T, b *broker, _ string) {
+		"action not in policy": {func(_ *testing.T, b *system, _ string) {
 			b.policy = policy.Policy{"company-a": {"read_claim": policy.Allow}, "company-b": everything}
 		}, "denied by the policy"},
-		"company not in policy":   {func(_ *testing.T, b *broker, _ string) { b.policy = policy.Policy{"company-b": everything} }, "denied by the policy"},
-		"the log cannot be saved": {func(t *testing.T, b *broker, _ string) { b.audit = closedLog(t) }, "cannot log the decision"},
+		"company not in policy":               {func(_ *testing.T, b *system, _ string) { b.policy = policy.Policy{"company-b": everything} }, "denied by the policy"},
+		"the log cannot be saved":             {func(t *testing.T, b *system, _ string) { b.audit = closedLog(t) }, "cannot log the decision"},
+		"the authority's log cannot be saved": {func(t *testing.T, b *system, _ string) { b.home.Audit = closedLog(t) }, "cannot log the decision"},
+		"used approvals cannot be saved":      {func(t *testing.T, b *system, _ string) { b.db.Close() }, "cannot check whether the approval was used"},
 	}
 	for name, tt := range tests {
 		t.Run(name, func(t *testing.T) {
@@ -216,11 +210,11 @@ func TestNobodyAnswers(t *testing.T) {
 	b, company, logged, _, token := newAskingBroker(t)
 	id := ask(t, b, token, cancelPath, "")
 
-	b.expire(time.Now().Add(approvalTime - time.Minute))
+	b.home.Expire(time.Now().Add(59 * time.Minute))
 	if len(waitingFor(t, b, danaSecret)) != 1 {
 		t.Fatal("the request expired too early")
 	}
-	b.expire(time.Now().Add(approvalTime + time.Second))
+	b.home.Expire(time.Now().Add(time.Hour + time.Second))
 	wantAnswer(t, post(b, "/approvals/"+id+"/approve", "Bearer "+danaSecret, ""), 404, "no such request")
 	if len(company.paths) != 0 {
 		t.Error("the request reached the company")
@@ -235,7 +229,7 @@ func TestApprovalEndsWithTheMandate(t *testing.T) {
 	b, _, _, _, _ := newAskingBroker(t)
 	end := time.Now().Add(10 * time.Minute)
 	_, token, err := mandate.Issue(mandate.Mandate{Person: "dana", Agent: "agent-1", AgentKey: agentPublic,
-		Companies: allowed([]string{"company-a"}, allActions), ExpiresAt: end}, b.privateKey)
+		Companies: allowed([]string{"company-a"}, allActions), ExpiresAt: end}, b.home.Key)
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -29,7 +29,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
 COMPOSE = ["docker", "compose", "-f", str(ROOT / "deploy/compose/compose.yaml"), "--progress", "quiet"]
-BROKER = "http://127.0.0.1:8080"
+AUTHORITY = "http://127.0.0.1:8081"  # the lab acts as dana, so it talks only to her side
 PORT = 8090
 
 COMPANIES = ["company-a", "company-b"]
@@ -206,16 +206,16 @@ def read_record(output: str, errors: str) -> dict:
     return failed(lines[-1] if lines else "the agent printed nothing")
 
 
-def ask_broker(path: str, body: dict | None = None, method: str = "POST"):
+def ask_authority(path: str, body: dict | None = None, method: str = "POST"):
     secret = (ROOT / "secrets/dana.secret").read_text().strip()
-    request = urllib.request.Request(BROKER + path, data=None if method == "GET" else json.dumps(body or {}).encode(), method=method,
+    request = urllib.request.Request(AUTHORITY + path, data=None if method == "GET" else json.dumps(body or {}).encode(), method=method,
                                      headers={"Authorization": f"Bearer {secret}"})
-    with urllib.request.urlopen(request, timeout=30) as response:  # it may be asking a company
+    with urllib.request.urlopen(request, timeout=30) as response:  # it may be waiting for the broker and a company
         return json.loads(response.read())
 
 
-def send_answer(question: dict, answer: str, ask=ask_broker) -> tuple[str, str]:
-    """Tell the broker yes or no. Returns what happened, and the words to show."""
+def send_answer(question: dict, answer: str, ask=ask_authority) -> tuple[str, str]:
+    """Tell the authority yes or no. Returns what happened, and the words to show."""
     try:
         reply = ask(f"/approvals/{urllib.parse.quote(question['id'], safe='')}/{answer}")
     except urllib.error.HTTPError as error:
@@ -225,15 +225,15 @@ def send_answer(question: dict, answer: str, ask=ask_broker) -> tuple[str, str]:
             except (ValueError, KeyError, TypeError):
                 reason = "no details"
         # From 500 up the broker or the company had a fault, maybe after the action was carried out.
-        return "unknown" if error.code >= 500 else "not done", f"the broker answered {error.code}: {reason}"
+        return "unknown" if error.code >= 500 else "not done", f"the answer was {error.code}: {reason}"
     except (OSError, ValueError) as error:
-        # Not "not done" here too: the broker may have received the answer.
-        return "unknown", f"no usable answer from the broker: {error}"
+        # Not "not done" here too: the authority may have received the answer.
+        return "unknown", f"no usable answer from the authority: {error}"
     return ("done", json.dumps(reply)) if answer == "approve" else ("not done", "refused by the person")
 
 
 def settle(store: Store, run: dict, agent: str, record: dict, deadline: datetime,
-           ask=ask_broker, pause: float = 0.3) -> dict:
+           ask=ask_authority, pause: float = 0.3) -> dict:
     """After the agent has stopped: save what the broker asked, and wait if the person wants to answer.
 
     The mandate must still be valid here, because a revoke also closes its questions. The deadline is
@@ -272,7 +272,7 @@ def run_agent(store: Store, run: dict) -> dict:
     expires = datetime.now(timezone.utc) + timedelta(minutes=10)
     # A name of its own for each run, so that the lab never shows or answers a question of another agent.
     agent = f"gemini-lab-{run['id']}-{secrets.token_hex(4)}"
-    issued = ask_broker("/mandates", {
+    issued = ask_authority("/mandates", {
         "agent": agent, "agent_key": (ROOT / f"secrets/{AGENT}.pub").read_text().strip(),
         "companies": {company: run["allowed"] for company in run["companies"]},
         "expires_at": expires.strftime("%Y-%m-%dT%H:%M:%SZ"),
@@ -292,7 +292,7 @@ def run_agent(store: Store, run: dict) -> dict:
         subprocess.run(["docker", "kill", container], capture_output=True)
         return failed(f"the agent did not finish in {RUN_TIMEOUT} seconds")
     finally:
-        ask_broker(f"/mandates/{issued['id']}/revoke")
+        ask_authority(f"/mandates/{issued['id']}/revoke")
 
 
 def work(store: Store, runner) -> bool:
@@ -406,7 +406,7 @@ def main() -> None:
     except OSError as error:
         sys.exit(f"cannot use port {PORT} ({error.strerror}). Is the lab already running?")
     Handler.policy = json.loads((ROOT / "policy.json").read_text())
-    print("building and starting the broker, the companies and the agent image...", flush=True)
+    print("building and starting the authority, the broker, the companies and the agent image...", flush=True)
     subprocess.run([*COMPOSE, "up", "-d", "--build"], check=True)
     subprocess.run([*COMPOSE, "build", "gemini-agent"], check=True)
 
@@ -426,7 +426,7 @@ def main() -> None:
     try:
         server.serve_forever()
     except KeyboardInterrupt:
-        print("\nthe lab stopped. The broker and the companies are still running.")
+        print("\nthe lab stopped. The authority, the broker and the companies are still running.")
 
 
 if __name__ == "__main__":

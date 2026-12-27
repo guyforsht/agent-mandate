@@ -1,5 +1,5 @@
 // Command approvals shows a person the requests that wait for their approval, and sends their
-// answers to the broker. Leave it open in a terminal, in the project folder:
+// answers to the authority. Leave it open in a terminal, in the project folder:
 //
 //	go run ./scripts/approvals dana
 //
@@ -38,16 +38,16 @@ type request struct {
 	ExpiresAt time.Time `json:"expires_at"`
 }
 
-var errSecret = errors.New("the broker does not accept this secret")
+var errSecret = errors.New("the authority does not accept this secret")
 
-// client talks to the broker as one person.
+// client talks to the authority as one person.
 type client struct {
-	broker, secret string
-	http           *http.Client
+	authority, secret string
+	http              *http.Client
 }
 
 func (c *client) call(method, path string) (int, []byte, error) {
-	req, err := http.NewRequest(method, c.broker+path, nil)
+	req, err := http.NewRequest(method, c.authority+path, nil)
 	if err != nil {
 		return 0, nil, err
 	}
@@ -70,7 +70,7 @@ func (c *client) waiting() ([]request, error) {
 		return nil, err
 	}
 	if status != http.StatusOK {
-		return nil, fmt.Errorf("the broker answered %d", status)
+		return nil, fmt.Errorf("the authority answered %d", status)
 	}
 	var list []request
 	return list, json.Unmarshal(body, &list)
@@ -85,8 +85,8 @@ func (c *client) answer(r request, yes bool) string {
 	status, body, err := c.call(http.MethodPost, "/approvals/"+url.PathEscape(r.ID)+"/"+operation)
 	switch {
 	case err != nil:
-		// Not "failed": the broker may have received the answer.
-		return "No answer from the broker, so it is not known what happened: " + err.Error()
+		// Not "failed": the authority may have received the answer.
+		return "No answer from the authority, so it is not known what happened: " + err.Error()
 	case status != http.StatusOK:
 		return fmt.Sprintf("NOT DONE (%d): %s", status, printable(string(body)))
 	case yes:
@@ -121,12 +121,12 @@ type session struct {
 	down    bool
 }
 
-// refresh asks the broker what is waiting, notifies about new requests, and shows the oldest
+// refresh asks the authority what is waiting, notifies about new requests, and shows the oldest
 // one if there is no question on the screen.
 func (s *session) refresh() error {
 	list, err := s.client.waiting()
 	if errors.Is(err, errSecret) {
-		return err // asking again would only fill the log of the broker
+		return err // asking again would only fill the log of the authority
 	}
 	if err != nil {
 		if !s.down {
@@ -268,12 +268,12 @@ func main() {
 	if err != nil {
 		log.Fatal(err)
 	}
-	broker := os.Getenv("BROKER_URL")
-	if broker == "" {
-		broker = "http://127.0.0.1:8080"
+	authority := os.Getenv("AUTHORITY_PEOPLE_URL")
+	if authority == "" {
+		authority = "http://127.0.0.1:8081"
 	}
 	s := &session{
-		client: &client{strings.TrimRight(broker, "/"), strings.TrimSpace(string(secret)), &http.Client{Timeout: 15 * time.Second}},
+		client: &client{strings.TrimRight(authority, "/"), strings.TrimSpace(string(secret)), &http.Client{Timeout: 20 * time.Second}},
 		out:    os.Stdout, notify: notifyPerson, lines: readLines(os.Stdin), seen: map[string]bool{},
 	}
 	fmt.Println("Waiting for requests that need your approval. Stop with Ctrl+C.")

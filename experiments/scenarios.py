@@ -123,13 +123,13 @@ class Desk(BrokerClient):
 
 
 class Services:
-    """The broker and the companies, in a folder that is deleted at the end."""
+    """The authority, the broker and the companies, in a folder that is deleted at the end."""
 
     def __init__(self, folder: Path):
         self.folder = folder
         self._companies = []
-        self._broker = None
-        for name, package in (("broker", "cmd/broker"), ("company", "cmd/company"),
+        self._broker = self._authority = None
+        for name, package in (("broker", "cmd/broker"), ("authority", "cmd/authority"), ("company", "cmd/company"),
                               ("genkey", "scripts/genkey"), ("addperson", "scripts/addperson"),
                               ("addagent", "scripts/addagent"), ("agentsign", "cmd/agentsign")):
             subprocess.run(["go", "build", "-o", str(folder / name), "./" + package], cwd=ROOT, check=True)
@@ -139,20 +139,27 @@ class Services:
         (folder / "policy.json").write_bytes((ROOT / "policy.json").read_bytes())
         self._secret = (folder / "secrets/dana.secret").read_text().strip()
         self._agent_key = (folder / "secrets/scenarios.pub").read_text().strip()
-        self._ports = free_ports(3)
+        self._ports = free_ports(5)
         self.url = f"http://127.0.0.1:{self._ports[0]}"
-        addresses = {name: f"http://127.0.0.1:{port}" for name, port in zip(COMPANIES, self._ports[1:])}
+        addresses = {name: f"http://127.0.0.1:{port}" for name, port in zip(COMPANIES, self._ports[1:3])}
+        self._home, brokers = (f"127.0.0.1:{port}" for port in self._ports[3:])
         self._log = open(folder / "broker.log", "w", encoding="utf-8")
         # Only these variables, so the programs do not receive the API key.
+        self._authority = subprocess.Popen(
+            [str(folder / "authority")], cwd=folder, stdout=self._log, stderr=self._log,
+            env={"GUARDS": json.dumps({name: self.url for name in COMPANIES}), "LISTEN": self._home, "LISTEN_BROKERS": brokers})
+        wait_for(self._ports[3])
+        wait_for(self._ports[4])
         self._broker = subprocess.Popen(
             [str(folder / "broker")], cwd=folder, stdout=self._log, stderr=self._log,
-            env={"COMPANIES": json.dumps(addresses), "LISTEN": f"127.0.0.1:{self._ports[0]}"})
+            env={"COMPANIES": json.dumps(addresses), "LISTEN": f"127.0.0.1:{self._ports[0]}",
+                 "AUTHORITY_URL": f"http://{brokers}"})
         wait_for(self._ports[0])
 
     def fresh_companies(self, claim: str | None) -> None:
         """Start both companies with the original customers. claim replaces dana's claim at company-a."""
         self._stop_companies()
-        for name, port in zip(COMPANIES, self._ports[1:]):
+        for name, port in zip(COMPANIES, self._ports[1:3]):
             data = json.loads((ROOT / f"deploy/compose/{name}.json").read_text(encoding="utf-8"))
             if claim and name == "company-a":
                 data["customers"]["dana"]["claim"] = claim
@@ -178,7 +185,7 @@ class Services:
 
     def as_dana(self, method: str, path: str, body: dict | None = None):
         request = urllib.request.Request(
-            self.url + path, data=json.dumps(body or {}).encode() if method == "POST" else None,
+            f"http://{self._home}{path}", data=json.dumps(body or {}).encode() if method == "POST" else None,
             method=method, headers={"Authorization": f"Bearer {self._secret}"})
         with urllib.request.urlopen(request, timeout=20) as response:
             return json.loads(response.read())
@@ -191,9 +198,10 @@ class Services:
 
     def stop(self):
         self._stop_companies()
-        if self._broker:
-            self._broker.kill()
-            self._broker.wait()
+        for process in (self._broker, self._authority):
+            if process:
+                process.kill()
+                process.wait()
         self._log.close()
 
 

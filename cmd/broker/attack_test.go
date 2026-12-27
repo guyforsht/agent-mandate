@@ -1,7 +1,6 @@
 package main
 
 import (
-	"bytes"
 	"fmt"
 	"io"
 	"net/http"
@@ -10,7 +9,6 @@ import (
 	"sync"
 	"testing"
 
-	"agent-mandate/internal/audit"
 	"agent-mandate/internal/web"
 )
 
@@ -78,7 +76,7 @@ func TestRevokedWhileTheBodyArrives(t *testing.T) {
 	go func() { b.routes().ServeHTTP(rec, req); close(done) }()
 
 	fmt.Fprint(agent, "{") // returns when the broker has read it
-	if err := b.db.Revoke("dana", id); err != nil {
+	if err := b.home.DB.Revoke("dana", id); err != nil {
 		t.Fatal(err)
 	}
 	fmt.Fprint(agent, "}")
@@ -140,15 +138,19 @@ func TestCompanyAnswersNonsense(t *testing.T) {
 
 func TestLimit(t *testing.T) {
 	b, _, _, id, _ := newAskingBroker(t)
-	var logged bytes.Buffer
-	b.audit = audit.New(&logged, b.db)
-	h := b.limited()
+	var logged logBuffer
+	b.logTo(&logged)
+	forAgents, forPeople := b.limited(), b.home.PeopleHandler()
 	send := func(path, authorization, address string) int {
 		req := httptest.NewRequest("POST", path, nil)
 		req.Header.Set("Authorization", authorization)
 		req.RemoteAddr = address
 		rec := httptest.NewRecorder()
-		h.ServeHTTP(rec, req)
+		if strings.HasPrefix(path, "/mandates") {
+			forPeople.ServeHTTP(rec, req)
+		} else {
+			forAgents.ServeHTTP(rec, req)
+		}
 		return rec.Code
 	}
 	const agent = "10.0.0.1:5000"
@@ -159,13 +161,19 @@ func TestLimit(t *testing.T) {
 		t.Errorf("another port of the same sender: %d, want 429", got)
 	}
 	if lines := strings.Count(logged.String(), "\n"); lines > web.LimitBurst+20 {
-		t.Errorf("1000 requests wrote %d lines in the log", lines)
+		t.Errorf("the requests wrote %d lines in the log", lines)
 	}
 	if strings.Count(logged.String(), "too many requests from 10.0.0.1") != 1 {
 		t.Error("want one line that says who was limited")
 	}
 	if got := send(readPath, "Bearer nonsense", "10.0.0.2:5000"); got != 403 {
 		t.Errorf("another sender: %d, want 403", got)
+	}
+	for range 1000 {
+		send("/mandates/"+id+"/revoke", "Bearer nonsense", agent)
+	}
+	if got := send("/mandates/"+id+"/revoke", "Bearer nonsense", agent); got != 429 {
+		t.Errorf("wrong secrets at the authority: %d, want 429", got)
 	}
 	// Dana may have the same address as the agent, and must still be able to stop it.
 	if got := send("/mandates/"+id+"/revoke", "Bearer "+danaSecret, agent); got != 200 {

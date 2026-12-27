@@ -119,7 +119,7 @@ func TestWrongSecretStops(t *testing.T) {
 
 func TestBrokerIsDown(t *testing.T) {
 	s, out, _, _ := newSession(t, &fakeBroker{})
-	s.client.broker = "http://127.0.0.1:1"
+	s.client.authority = "http://127.0.0.1:1"
 	refresh(t, s)
 	refresh(t, s)
 	if strings.Count(out.String(), "trying again") != 1 {

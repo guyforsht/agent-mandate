@@ -2,21 +2,20 @@ package main
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"log"
 	"net/http"
 	"time"
 
+	"agent-mandate/internal/approval"
+	"agent-mandate/internal/details"
+	"agent-mandate/internal/link"
 	"agent-mandate/internal/mandate"
 	"agent-mandate/internal/policy"
-	"agent-mandate/internal/store"
 	"agent-mandate/internal/web"
-)
-
-const (
-	// approvalTime is how long a person has to answer. No answer means no.
-	approvalTime = time.Hour
 )
 
 // waitingResponse is what the agent gets instead of an answer from the company.
@@ -25,109 +24,60 @@ type waitingResponse struct {
 	Request string `json:"request"`
 }
 
-// approvalResponse is one request, as the person sees it.
-type approvalResponse struct {
-	ID        string    `json:"id"`
-	Agent     string    `json:"agent"`
-	Company   string    `json:"company"`
-	Action    string    `json:"action"`
-	Details   string    `json:"details"`
-	Claim     string    `json:"claim"` // from the company, see readClaim
-	ExpiresAt time.Time `json:"expires_at"`
-}
-
-// askPerson keeps the request until the person answers. Nothing is sent to the company.
+// askPerson passes the request to the authority, which asks the person. Nothing is sent to the company, and the
+// broker does not keep the request: it comes back inside the signed approval.
 // The mandate and the details must already be checked.
-func (b *broker) askPerson(w http.ResponseWriter, r *http.Request, m mandate.Mandate, company, action, details string) {
-	deny := func(reason string) {
-		b.logDecision(m.ID, company, action, policy.Decision{Reason: reason})
-		web.WriteError(w, http.StatusForbidden, reason)
-	}
-
-	now := time.Now()
-	expires := now.Add(approvalTime)
-	if m.ExpiresAt.Before(expires) {
-		expires = m.ExpiresAt // the mandate must still be valid when the person answers
-	}
-	a := store.Approval{
-		MandateID: m.ID, Person: m.Person, Agent: m.Agent,
-		Company: company, Action: action, Details: details, ExpiresAt: expires,
-	}
-	id, err := b.db.FindApproval(a, now)
-	if err == nil && id == "" { // a new question, so find out what the person should know
-		// Also if the agent hangs up. Otherwise it could choose to ask without the facts.
-		a.Claim = b.readClaim(context.WithoutCancel(r.Context()), m.Person, company)
-		id, err = b.db.AskApproval(a, now)
-	}
-	if errors.Is(err, store.ErrRefused) || errors.Is(err, store.ErrTooManyWaiting) {
-		deny(err.Error())
-		return
-	}
-	if err != nil {
+func (b *broker) askPerson(w http.ResponseWriter, r *http.Request, m mandate.Mandate, signed mandate.Request) {
+	// Also if the agent hangs up. Otherwise it could choose to ask without the facts.
+	claim := b.readClaim(context.WithoutCancel(r.Context()), m.Person, signed.Company)
+	id, err := b.authority.Ask(signed.Request, signed.Proof, claim)
+	decision := policy.Decision{Outcome: policy.NeedsApproval, Reason: "waiting for the person, request " + id}
+	var notAsked *link.NotAsked
+	if errors.As(err, &notAsked) {
+		decision = policy.Decision{Reason: notAsked.Reason}
+	} else if err != nil {
 		log.Printf("ask for approval: %v", err)
-		deny("cannot save the request for approval")
-		return
+		decision = policy.Decision{Reason: "cannot ask the person"}
 	}
-
-	// If this line cannot be saved, the agent gets a no. The request may stay in the list, but
-	// approving it needs a log line of its own.
-	d := b.logDecision(m.ID, company, action, policy.Decision{Outcome: policy.NeedsApproval, Reason: "waiting for the person, request " + id})
-	if d.Outcome != policy.NeedsApproval {
-		web.WriteError(w, http.StatusForbidden, d.Reason)
+	// If this line cannot be saved, the agent gets a no. The person may still see the question, but
+	// carrying it out needs a log line of its own.
+	decision = b.logDecision(m.ID, signed.Company, signed.Action, decision)
+	if decision.Outcome != policy.NeedsApproval {
+		web.WriteError(w, http.StatusForbidden, decision.Reason)
 		return
 	}
 	web.WriteJSON(w, http.StatusAccepted, waitingResponse{Status: "waiting for approval", Request: id})
 }
 
-// handleWaiting answers GET /approvals: the requests that wait for this person.
-func (b *broker) handleWaiting(w http.ResponseWriter, r *http.Request) {
-	name, ok := b.identify(r)
-	if !ok {
-		b.refuse(w, http.StatusUnauthorized, "list approvals", "", "a valid personal secret is required")
-		return
+// handleApproval answers POST /approvals: the authority sends the signed yes of a person. Anyone can reach this
+// address, also an agent, so only the signature counts. The request that is sent to the company comes from the
+// approval, so it is what the person saw.
+func (b *broker) handleApproval(w http.ResponseWriter, r *http.Request) {
+	var sent link.Approval
+	body, err := io.ReadAll(http.MaxBytesReader(w, r.Body, web.MaxBodySize))
+	if err == nil {
+		err = json.Unmarshal(body, &sent)
 	}
-	found, err := b.db.Waiting(name, time.Now())
+	var a approval.Approval
+	if err == nil {
+		a, err = approval.Verify(sent.Approval, b.publicKey)
+	}
 	if err != nil {
-		log.Printf("list approvals: %v", err)
-		web.WriteError(w, http.StatusInternalServerError, "could not read the requests")
+		d := b.logDecision("", "", "", policy.Decision{Reason: "approval is not valid"})
+		web.WriteError(w, http.StatusForbidden, d.Reason)
 		return
 	}
-	list := []approvalResponse{} // not nil, so that an empty list is [] in JSON
-	for _, a := range found {
-		list = append(list, approvalResponse{a.ID, a.Agent, a.Company, a.Action, a.Details, a.Claim, a.ExpiresAt})
-	}
-	web.WriteJSON(w, http.StatusOK, list)
-}
 
-// handleRefuse answers POST /approvals/{id}/refuse.
-func (b *broker) handleRefuse(w http.ResponseWriter, r *http.Request) {
-	a, ok := b.answer(w, r, false)
-	if !ok {
-		return
-	}
-	b.logDecision(a.MandateID, a.Company, a.Action, policy.Decision{Reason: "refused by the person, request " + a.ID})
-	web.WriteJSON(w, http.StatusOK, map[string]string{"status": "refused"})
-}
-
-// handleApprove answers POST /approvals/{id}/approve. The broker sends the request that it
-// saved, so the agent cannot change it after the person has seen it.
-func (b *broker) handleApprove(w http.ResponseWriter, r *http.Request) {
-	// From here on the request can never be approved again, also if something below fails.
-	// Otherwise a mistake could carry out the same action twice.
-	a, ok := b.answer(w, r, true)
-	if !ok {
-		return
-	}
-	// The person has decided, so finish even if they close the program that waits for the answer.
+	// The person has decided, so finish even if the authority does not wait for the answer.
 	ctx := context.WithoutCancel(r.Context())
-	claim := b.readClaim(ctx, a.Person, a.Company) // slow, so it comes before the other checks
-	decision := b.logDecision(a.MandateID, a.Company, a.Action, b.recheck(a, claim, time.Now()))
+	decision, content := b.recheck(ctx, a)
+	decision = b.logDecision(a.MandateID, a.Company, a.Action, decision)
 	if decision.Outcome != policy.Allow {
 		web.WriteError(w, http.StatusForbidden, decision.Reason)
 		return
 	}
 
-	status := b.send(ctx, w, a.Person, a.Company, a.Action, []byte(a.Details))
+	status := b.send(ctx, w, a.Person, a.Company, a.Action, []byte(content))
 	result, reason := "done", fmt.Sprintf("the company answered %d, request %s", status, a.ID)
 	if status == 0 {
 		result, reason = "unknown", "no usable answer from the company, request "+a.ID
@@ -139,73 +89,45 @@ func (b *broker) handleApprove(w http.ResponseWriter, r *http.Request) {
 	}
 }
 
-// answer checks who is answering, and closes the request. If it returns false, it has already
-// written the response.
-func (b *broker) answer(w http.ResponseWriter, r *http.Request, yes bool) (store.Approval, bool) {
-	operation := "refuse"
-	if yes {
-		operation = "approve"
-	}
-	name, ok := b.identify(r)
-	if !ok {
-		b.refuse(w, http.StatusUnauthorized, operation, "", "a valid personal secret is required")
-		return store.Approval{}, false
-	}
-	a, err := b.db.Answer(name, r.PathValue("id"), yes, time.Now())
-	if errors.Is(err, store.ErrNotWaiting) {
-		b.refuse(w, http.StatusNotFound, operation, name, err.Error())
-		return store.Approval{}, false
-	}
-	if err != nil {
-		log.Printf("%s: %v", operation, err)
-		web.WriteError(w, http.StatusInternalServerError, "could not save the answer")
-		return store.Approval{}, false
-	}
-	return a, true
-}
+// recheck decides about a request that the person approved. The mandate was checked when the agent asked. What
+// can change since then is a revoke, the settings of the broker, and what the person was told. It also returns
+// the details to send.
+func (b *broker) recheck(ctx context.Context, a approval.Approval) (policy.Decision, string) {
+	no := func(reason string) (policy.Decision, string) { return policy.Decision{Reason: reason}, "" }
 
-// recheck decides again after the person said yes, because time has passed. The signature and
-// the content of the mandate were checked when the agent asked. What can change since then is a
-// revoke, the time, the settings of the broker after a restart, and what the person was told.
-func (b *broker) recheck(a store.Approval, claim string, now time.Time) policy.Decision {
-	if !now.Before(a.ExpiresAt) { // the mandate may have ended while the company was answering
-		return policy.Decision{Reason: "the request expired"}
-	}
-	revoked, err := b.db.IsRevoked(a.Person, a.MandateID)
+	// First, so that a copy of an approval can never be used after a fault below. The word "approval" keeps
+	// these ids apart from the ids that agents choose for their proofs.
+	first, err := b.db.UseProof("approval "+a.MandateID, a.ID, a.ExpiresAt.Add(time.Second))
 	if err != nil {
-		return policy.Decision{Reason: "cannot check revocation"}
+		return no("cannot check whether the approval was used")
 	}
-	if revoked {
-		return policy.Decision{Reason: "mandate revoked"}
+	if !first {
+		return no("the approval was already used")
 	}
 	if _, known := b.companies[a.Company]; !known {
-		return policy.Decision{Reason: "unknown company"}
+		return no("unknown company")
 	}
 	if b.policy.Rule(a.Company, a.Action) == policy.Deny { // also when it is no longer in the policy
-		return policy.Decision{Reason: "denied by the policy"}
+		return no("denied by the policy")
 	}
-	if claim != a.Claim {
-		return policy.Decision{Reason: "the claim status changed after the person was asked"}
-	}
-	return policy.Decision{Outcome: policy.Allow, Reason: "approved by the person, request " + a.ID}
-}
-
-// expireEveryMinute writes a deny in the log for each request that nobody answered. A late
-// answer is refused even without it.
-func (b *broker) expireEveryMinute() {
-	for {
-		b.expire(time.Now())
-		time.Sleep(time.Minute)
-	}
-}
-
-func (b *broker) expire(now time.Time) {
-	list, err := b.db.ExpireWaiting(now)
+	content, err := details.Check(a.Action, []byte(a.Details))
 	if err != nil {
-		log.Printf("expire approvals: %v", err)
-		return
+		return no(err.Error())
 	}
-	for _, a := range list {
-		b.logDecision(a.MandateID, a.Company, a.Action, policy.Decision{Reason: "nobody answered in time, request " + a.ID})
+	if b.readClaim(ctx, a.Person, a.Company) != a.Claim {
+		return no("the claim status changed after the person was asked")
 	}
+	// Last, because reading the claim is slow, and the person may revoke in the meantime.
+	revoked, err := b.authority.IsRevoked(a.Person, a.MandateID)
+	if err != nil {
+		log.Printf("check revocation: %v", err)
+		return no("cannot check revocation")
+	}
+	if revoked {
+		return no("mandate revoked")
+	}
+	if !time.Now().Before(a.ExpiresAt) {
+		return no("the approval expired")
+	}
+	return policy.Decision{Outcome: policy.Allow, Reason: "approved by the person, request " + a.ID}, content
 }
