@@ -2,6 +2,7 @@
 # rule closes everything and the others open only what is needed:
 #
 #   agent -> broker -> company        and, only for the Gemini agent, -> internet on port 443
+#            broker <-> authority
 #
 # These rules work only with a network plugin that supports them, such as Calico. Another
 # plugin accepts this file and blocks nothing.
@@ -29,7 +30,7 @@ spec:
     - from: [{ podSelector: { matchLabels: { app: broker } } }]
       ports: [{ port: 8080 }]
 ---
-# The broker accepts only agents, and may connect only to the companies.
+# The broker accepts only agents and the authority, and may connect only to the companies and the authority.
 apiVersion: networking.k8s.io/v1
 kind: NetworkPolicy
 metadata:
@@ -39,10 +40,31 @@ spec:
   podSelector: { matchLabels: { app: broker } }
   policyTypes: [Ingress, Egress]
   ingress:
-    - from: [{ podSelector: { matchLabels: { role: agent } } }]
+    - from:
+        - podSelector: { matchLabels: { role: agent } }
+        - podSelector: { matchLabels: { app: authority } }
       ports: [{ port: 8080 }]
   egress:
     - to: [{ podSelector: { matchLabels: { role: company } } }]
+      ports: [{ port: 8080 }]
+    - to: [{ podSelector: { matchLabels: { app: authority } } }]
+      ports: [{ port: 8082 }]
+---
+# The authority accepts only the broker, and only on the port for brokers. It may connect only to the broker, to
+# send an approval. A person comes in with port-forward, which does not pass here.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: authority
+  namespace: agent-mandate
+spec:
+  podSelector: { matchLabels: { app: authority } }
+  policyTypes: [Ingress, Egress]
+  ingress:
+    - from: [{ podSelector: { matchLabels: { app: broker } } }]
+      ports: [{ port: 8082 }]
+  egress:
+    - to: [{ podSelector: { matchLabels: { app: broker } } }]
       ports: [{ port: 8080 }]
 ---
 # An agent may connect only to the broker. Nothing may connect to an agent.
@@ -58,7 +80,7 @@ spec:
     - to: [{ podSelector: { matchLabels: { app: broker } } }]
       ports: [{ port: 8080 }]
 ---
-# The broker and the agents look up names such as "broker" at the DNS server of the cluster.
+# The broker, the authority and the agents look up names such as "broker" at the DNS server of the cluster.
 apiVersion: networking.k8s.io/v1
 kind: NetworkPolicy
 metadata:
@@ -67,7 +89,7 @@ metadata:
 spec:
   podSelector:
     matchExpressions:
-      - { key: app, operator: In, values: [broker, scripted-agent, gemini-agent] }
+      - { key: app, operator: In, values: [broker, authority, scripted-agent, gemini-agent] }
   policyTypes: [Egress]
   egress:
     - to:
