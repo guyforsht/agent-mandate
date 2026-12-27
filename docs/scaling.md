@@ -1,7 +1,6 @@
 # Notes for scaling
 
-Ideas for a real product. None of this is built, except what is marked. Only the cleanup of the revocation list may
-come up in this project, in stage 2.
+Ideas for a real product. None of this is built, except what is marked.
 Decisions we did make are in `decisions.md`.
 
 ## Required before any public release: passkeys

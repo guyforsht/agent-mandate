@@ -139,6 +139,14 @@ The order is our opinion of the risk **if this were used with real customers**. 
 | N11 | **The authority is broken into, or someone answers in its place.** The first can write any mandate. The second can say "not revoked" | High | Agents and companies cannot reach it, and its container has read-only files and no capabilities. The answer about a revoke is not signed | Keep the key in a KMS, and certificates between the two programs |
 | N12 | **The authority stops, or is slow.** Then every request is denied, at every company | Medium | Nothing. It is the price of a revoke that works at once | More than one authority with a shared database |
 
+Smaller limits, in no order:
+
+- **A question reaches the person only on this computer.** If the terminal program is closed, nobody is told, and the request ends as a no.
+- **The claim is the only fact that the question checks.** A new address with no city looks fine to the broker.
+- **The log shows what the broker decided,** not whether the company carried it out, and not the details, such as the new address.
+- **A misspelled id is not reported.** The answer to a revoke is "revoke recorded", even if there is no mandate with this id.
+- **A Kubernetes Secret is not encrypted by base64.** Whoever may read Secrets in the cluster can read the signing key.
+
 ## 6. What a company would have to do
 
 The guard protects a company only if these are true. The first one matters most, because the company itself does not check mandates.
