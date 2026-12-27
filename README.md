@@ -29,6 +29,8 @@ exist. Every company and customer in it is invented, and the companies here are 
   works once.
 - **Stops everything at once.** One revoke works at every company, also after a restart.
 - **Writes down every decision,** with its reason.
+- **Tells the person what was blocked.** One report for each agent says what it tried, and what it was allowed meanwhile. A "no, I did not ask
+  for this" revokes every mandate of that agent.
 - **Tells a company about signs of an attack.** For example, a mandate that was used without the key of its agent. Each company
   sees only what happened at its own door.
 
@@ -193,7 +195,9 @@ that we found, with the attack and the fix, are in [three flaws](docs/three-flaw
 - **The log shows what the broker decided,** not whether the company carried it out, and not the
   details, such as the new address.
 - **The alerts find only simple attacks.** An attacker who stays under 5 denials in 10 minutes is not found. An honest agent
-  with a bug can cause an alert. Nothing is blocked, and nobody is told: the company has to ask.
+  with a bug can cause an alert. Nothing is blocked, and the company is not told: it has to ask.
+- **A report to the person can be missing.** The signature proves that the agent asked, and not what the company did. A dishonest
+  company can hide a report or lie about the result. If the authority does not answer, the report is lost, and the decision stays the same.
 - **A misspelled id is not reported.** The answer to a revoke is "revoke recorded", even if there
   is no mandate with this id.
 - **The Gemini agent can reach any public site on port 443.** A NetworkPolicy knows addresses and
@@ -228,6 +232,7 @@ The reasons and the price of each decision are in [docs/decisions.md](docs/decis
 - [x] Signing and checking in two programs, so that the broker cannot make a mandate
 - [x] A key for each agent, so that a stolen mandate alone does not work
 - [x] Alerts for a company about signs of an attack
+- [x] Reports to the person about what their agent tried and was blocked
 - [x] Seven attempts to break it, and later attacks and experiments, with the results in [docs/findings.md](docs/findings.md)
 
 ## Where things are
@@ -238,7 +243,7 @@ The reasons and the price of each decision are in [docs/decisions.md](docs/decis
 | `internal/proof/` | The signature of an agent on one request. The agent and the broker both use it |
 | `internal/approval/` | The signed yes of a person to one request |
 | `internal/keyfile/` | Creates and loads the keys |
-| `internal/authority/` | The person's side: issues, revokes, asks the person and signs |
+| `internal/authority/` | The person's side: issues, revokes, asks the person, reports what was blocked, and signs |
 | `internal/link/`, `internal/web/`, `internal/details/` | What the authority and the broker say to each other, and the code that both use |
 | `internal/policy/`, `policy.json` | The rules of each company, and how they combine with a mandate |
 | `internal/store/`, `internal/audit/` | The database and the audit log |
@@ -251,7 +256,7 @@ The reasons and the price of each decision are in [docs/decisions.md](docs/decis
 | `agents/` | The two agents, and the code that adds the mandate and the proof to each request |
 | `lab/` | A local page to run the Gemini agent and label what it did |
 | `experiments/` | Longer runs of the Gemini agent, with their raw results |
-| `scripts/` | The demo, the tools that create a key and a secret, and the program that asks for approval |
+| `scripts/` | The demo, the tools that create a key and a secret, and the program that asks for approval and shows the reports |
 
 ## License
 

@@ -111,6 +111,16 @@ other=$(alerts company-b)
 echo "   company-b: $other"
 [[ $other == "[]" ]] || fail "company-b must not see what happened at company-a"
 
+# reports: what dana sees about blocked requests.
+reports() { curl -s "$authority/reports" -H "Authorization: Bearer $secret"; }
+
+step "Dana hears about both: what her agent tried, and that someone else used her mandate"
+seen=$(reports)
+jq -c '.[]' <<<"$seen" | sed 's/^/   /'
+[[ $(jq -c '.[] | select(.mandate == null) | [.agent, .blocked[0].action, .blocked[0].count]' <<<"$seen") == '["agent-1","cancel_policy",1]' ]] ||
+  fail "expected one report about the agent"
+[[ $(jq -r '.[] | select(.mandate != null) | .mandate' <<<"$seen") == "$id" ]] || fail "expected one report about the thief"
+
 step "The agent cannot go around the broker"
 from_agent() { docker run --rm --network agent-mandate-demo_agents busybox wget -qO- -T 3 "$@"; }
 [[ $(from_agent http://broker:8080/hello 2>&1) == *hello ]] || fail "the agent cannot reach the broker"
@@ -175,6 +185,17 @@ compose down
 start
 ask company-a read_claim 403 "mandate revoked"
 ask company-b read_claim 403 "mandate revoked"
+
+step "The agent tries again what it may not do. Dana did not ask for it, so she stops all its mandates"
+give '{"company-a": ["read_claim"], "company-b": ["read_claim"]}'
+ask company-a cancel_policy 403 "action not allowed"
+ask company-b read_claim 200 '"claim":"approved"'
+answer=$(curl -s -X POST "$authority/reports/revoke" -H "Authorization: Bearer $secret" -d '{"agent": "agent-1"}')
+echo "   $answer"
+[[ $(jq -r .revoked <<<"$answer") -ge 1 && $answer == *read_claim* ]] || fail "expected a revoke, and what was allowed"
+ask company-a read_claim 403 "mandate revoked"
+ask company-b read_claim 403 "mandate revoked"
+[[ $(reports) == "[]" ]] || fail "dana must not be called again about a mandate that she revoked"
 
 step "While the authority is down, the broker cannot check a revoke, so it denies"
 give '{"company-a": ["read_claim"]}'
