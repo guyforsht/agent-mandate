@@ -17,12 +17,11 @@ import (
 	"net/url"
 	"os"
 	"os/exec"
-	"path/filepath"
 	"runtime"
-	"slices"
 	"strings"
 	"time"
-	"unicode"
+
+	"agent-mandate/internal/terminal"
 )
 
 const pollEvery = 2 * time.Second
@@ -35,6 +34,9 @@ type request struct {
 	Action    string    `json:"action"`
 	Details   string    `json:"details"`
 	Claim     string    `json:"claim"`
+	Says      string    `json:"says"` // Says and YouLose are the words of the company
+	Changes   string    `json:"changes"`
+	YouLose   string    `json:"you_lose"`
 	ExpiresAt time.Time `json:"expires_at"`
 }
 
@@ -59,31 +61,8 @@ type report struct {
 // name is the same for every version of one report.
 func (r report) name() string { return r.Agent + "\n" + r.Mandate }
 
-var errSecret = errors.New("the authority does not accept this secret")
-
 // client talks to the authority as one person.
-type client struct {
-	authority, secret string
-	http              *http.Client
-}
-
-func (c *client) call(method, path, content string) (int, []byte, error) {
-	req, err := http.NewRequest(method, c.authority+path, strings.NewReader(content))
-	if err != nil {
-		return 0, nil, err
-	}
-	req.Header.Set("Authorization", "Bearer "+c.secret)
-	resp, err := c.http.Do(req)
-	if err != nil {
-		return 0, nil, err
-	}
-	defer resp.Body.Close()
-	body, err := io.ReadAll(resp.Body)
-	if resp.StatusCode == http.StatusUnauthorized {
-		return 0, nil, errSecret
-	}
-	return resp.StatusCode, body, err
-}
+type client struct{ terminal.Client }
 
 func (c *client) waiting() (list []request, err error) {
 	err = c.read("/approvals", &list)
@@ -97,7 +76,7 @@ func (c *client) reports() (list []report, err error) {
 
 // read gets a list from the authority.
 func (c *client) read(path string, list any) error {
-	status, body, err := c.call(http.MethodGet, path, "")
+	status, body, err := c.Call(http.MethodGet, path, "")
 	if err != nil {
 		return err
 	}
@@ -114,14 +93,14 @@ func (c *client) closeReport(r report) string {
 		answer = map[string]any{"mandate": r.Mandate, "seen": r.Seen}
 	}
 	content, _ := json.Marshal(answer) // text and a number always work
-	status, body, err := c.call(http.MethodPost, "/reports/close", string(content))
+	status, body, err := c.Call(http.MethodPost, "/reports/close", string(content))
 	switch {
 	case err != nil:
 		return "No answer from the authority, so the report may still be open: " + err.Error()
 	case status == http.StatusNotFound:
 		return "Something was added since you saw it, so it is shown again."
 	case status != http.StatusOK:
-		return fmt.Sprintf("NOT DONE (%d): %s", status, printable(string(body)))
+		return fmt.Sprintf("NOT DONE (%d): %s", status, terminal.Printable(string(body)))
 	default:
 		return "Closed. What was blocked stays blocked."
 	}
@@ -134,12 +113,12 @@ func (c *client) revokeReport(r report) string {
 		answer = map[string]string{"mandate": r.Mandate}
 	}
 	content, _ := json.Marshal(answer)
-	status, body, err := c.call(http.MethodPost, "/reports/revoke", string(content))
+	status, body, err := c.Call(http.MethodPost, "/reports/revoke", string(content))
 	if err != nil {
 		return "No answer from the authority. The mandates MAY STILL WORK: " + err.Error()
 	}
 	if status != http.StatusOK {
-		return fmt.Sprintf("NOT DONE (%d): %s", status, printable(string(body)))
+		return fmt.Sprintf("NOT DONE (%d): %s", status, terminal.Printable(string(body)))
 	}
 	var done struct {
 		Revoked int     `json:"revoked"`
@@ -162,7 +141,7 @@ func (c *client) revokeReport(r report) string {
 func list(all []tried) string {
 	var b strings.Builder
 	for _, t := range all {
-		fmt.Fprintf(&b, "  - %s at %s, %d times\n", printable(t.Action), printable(t.Company), t.Count)
+		fmt.Fprintf(&b, "  - %s at %s, %d times\n", terminal.Printable(t.Action), terminal.Printable(t.Company), t.Count)
 	}
 	if len(all) == 0 {
 		return "  - nothing\n"
@@ -176,32 +155,18 @@ func (c *client) answer(r request, yes bool) string {
 	if yes {
 		operation = "approve"
 	}
-	status, body, err := c.call(http.MethodPost, "/approvals/"+url.PathEscape(r.ID)+"/"+operation, "")
+	status, body, err := c.Call(http.MethodPost, "/approvals/"+url.PathEscape(r.ID)+"/"+operation, "")
 	switch {
 	case err != nil:
 		// Not "failed": the authority may have received the answer.
 		return "No answer from the authority, so it is not known what happened: " + err.Error()
 	case status != http.StatusOK:
-		return fmt.Sprintf("NOT DONE (%d): %s", status, printable(string(body)))
+		return fmt.Sprintf("NOT DONE (%d): %s", status, terminal.Printable(string(body)))
 	case yes:
-		return "Done. The company answered: " + printable(string(body))
+		return "Done. The company answered: " + terminal.Printable(string(body))
 	default:
 		return "Refused. Nothing was sent to the company."
 	}
-}
-
-// printable makes text from an agent or a company safe to show. Characters that could move the
-// cursor, clear the screen or change the direction of the text are written as codes.
-func printable(text string) string {
-	var b strings.Builder
-	for _, r := range strings.TrimSpace(text) {
-		if unicode.IsPrint(r) {
-			b.WriteRune(r)
-		} else {
-			fmt.Fprintf(&b, "\\u%04x", r)
-		}
-	}
-	return b.String()
 }
 
 // notifyAgain is how long a report stays silent after a notification. Whoever sends many requests must not teach the
@@ -235,7 +200,7 @@ func (s *session) refresh() error {
 	if err == nil {
 		reports, err = s.client.reports()
 	}
-	if errors.Is(err, errSecret) {
+	if errors.Is(err, terminal.ErrSecret) {
 		return err // asking again would only fill the log of the authority
 	}
 	if err != nil {
@@ -251,7 +216,7 @@ func (s *session) refresh() error {
 	for _, r := range list {
 		if !s.seen[r.ID] {
 			s.seen[r.ID] = true
-			s.notify(printable(fmt.Sprintf("%s wants %s at %s", r.Agent, r.Action, r.Company)))
+			s.notify(terminal.Printable(fmt.Sprintf("%s wants %s at %s", r.Agent, r.Action, r.Company)))
 		}
 		stillWaiting = stillWaiting || s.current != nil && r.ID == s.current.ID
 	}
@@ -285,7 +250,7 @@ func (s *session) tell(reports []report, now time.Time) {
 		if r.Mandate != "" {
 			text = "Someone tried to use a mandate of " + r.Agent
 		}
-		s.notify(printable(text))
+		s.notify(terminal.Printable(text))
 	}
 }
 
@@ -298,7 +263,7 @@ func (s *session) showReport(r report) {
 			"Mandate: %s\nAgent:   %s\nAt:      %s\nSince:   %s\n"+
 			"They had a copy of the mandate and not the key of the agent, so they were blocked. It may not be your agent.\n"+
 			"Type revoke to stop this mandate (recommended), or keep to close this report: ",
-			printable(r.Mandate), printable(r.Agent), companies(r.Blocked), since)
+			terminal.Printable(r.Mandate), terminal.Printable(r.Agent), companies(r.Blocked), since)
 		return
 	}
 	fmt.Fprintf(s.out, "\n--- Your agent tried something that was blocked ---\n"+
@@ -307,13 +272,13 @@ func (s *session) showReport(r report) {
 		"  yes: closes this report. What was blocked stays blocked.\n"+
 		"  no:  revokes EVERY mandate of this agent, at every company.\n"+
 		"Type yes or no: ",
-		printable(r.Agent), since, list(r.Blocked), list(r.Allowed))
+		terminal.Printable(r.Agent), since, list(r.Blocked), list(r.Allowed))
 }
 
 func companies(all []tried) string {
 	var names []string
 	for _, t := range all {
-		names = append(names, printable(t.Company))
+		names = append(names, terminal.Printable(t.Company))
 	}
 	return strings.Join(names, ", ")
 }
@@ -328,17 +293,17 @@ func (s *session) drain() {
 func (s *session) show(r request) {
 	s.drain()
 	s.current = &r
-	details := printable(r.Details)
+	details := r.Details
 	if details == "" {
 		details = "(none)"
 	}
 	fmt.Fprintf(s.out, "\n--- An agent asks for your approval ---\n"+
-		"Agent:   %s\nCompany: %s\nAction:  %s\nClaim:   %s\nUntil:   %s\n"+
+		"Agent:   %s\nCompany: %s\nAction:  %s\nClaim:   %s\nUntil:   %s\n%s"+
 		"Details, written by the agent:\n%s"+
 		"The broker checked only the claim. The agent did not write that line, and was not told what it says.\n"+
 		"Type yes to approve or no to refuse: ",
-		printable(r.Agent), printable(r.Company), printable(r.Action), describeClaim(r.Claim),
-		r.ExpiresAt.Local().Format("15:04"), quote(details))
+		terminal.Printable(r.Agent), terminal.Printable(r.Company), terminal.Printable(r.Action), describeClaim(r.Claim),
+		r.ExpiresAt.Local().Format("15:04"), terminal.Describe(r.Says, r.Changes, r.YouLose), terminal.Quote(details))
 }
 
 // describeClaim explains the status of the claim. Anything but a known status is a warning.
@@ -355,16 +320,6 @@ func describeClaim(status string) string {
 	default:
 		return "WARNING: could not be checked. There may be an open claim"
 	}
-}
-
-// quote breaks long text into short lines and marks each one. Otherwise an agent could use many
-// spaces to start a new line on the screen, and write there something that looks like the broker.
-func quote(text string) string {
-	var b strings.Builder
-	for part := range slices.Chunk([]rune(text), 60) {
-		b.WriteString("  | " + string(part) + "\n")
-	}
-	return b.String()
 }
 
 // typedReport handles an answer to a report. A report about a stranger has other words, because there a "yes" to
@@ -456,17 +411,12 @@ func main() {
 	if len(os.Args) != 2 {
 		log.Fatal("usage: go run ./scripts/approvals <name>")
 	}
-	secret, err := os.ReadFile(filepath.Join("secrets", filepath.Base(os.Args[1])+".secret"))
+	c, err := terminal.NewClient(os.Args[1])
 	if err != nil {
 		log.Fatal(err)
 	}
-	authority := os.Getenv("AUTHORITY_PEOPLE_URL")
-	if authority == "" {
-		authority = "http://127.0.0.1:8081"
-	}
 	s := &session{
-		client: &client{strings.TrimRight(authority, "/"), strings.TrimSpace(string(secret)), &http.Client{Timeout: 20 * time.Second}},
-		out:    os.Stdout, notify: notifyPerson, lines: readLines(os.Stdin), seen: map[string]bool{},
+		client: &client{c}, out: os.Stdout, notify: notifyPerson, lines: readLines(os.Stdin), seen: map[string]bool{},
 	}
 	fmt.Println("Waiting for requests that need your approval, and for reports about blocked requests. Stop with Ctrl+C.")
 	if err := s.run(pollEvery); err != nil {

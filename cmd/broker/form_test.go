@@ -7,6 +7,7 @@ import (
 
 	"agent-mandate/internal/approval"
 	"agent-mandate/internal/form"
+	"agent-mandate/internal/mandate"
 	"agent-mandate/internal/policy"
 )
 
@@ -67,12 +68,12 @@ func TestBrokerCannotHideAClaim(t *testing.T) {
 	}
 }
 
-// If the rules allow an action that the form does not describe, nobody can check its details.
+// If the rules allow an action that the form does not describe, nobody can say what it means or check its details.
 func TestActionWithoutAForm(t *testing.T) {
 	b, company, _, _, _ := newAskingBroker(t)
 	b.usePolicy(policy.Policy{"company-a": {"new_action": policy.Allow}})
 	_, token := issueFor(t, b, []string{"company-a"}, []string{"new_action"})
-	wantAnswer(t, post(b, "/companies/company-a/actions/new_action", "Bearer "+token, ""), 400, "do not know the details")
+	wantAnswer(t, post(b, "/companies/company-a/actions/new_action", "Bearer "+token, ""), 403, mandate.Changed)
 	if len(company.paths) != 0 {
 		t.Error("the request reached the company")
 	}

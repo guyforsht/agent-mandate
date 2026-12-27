@@ -28,15 +28,18 @@ Port 8081 is the authority, for dana. Port 8080 is the broker, for agents and co
 The authority and the broker get their own copies of the key files when they start. After you add another person, run
 this command again with `--force-recreate`.
 
-Dana gives an agent a mandate for one hour, with the public key of the agent:
+Dana chooses what the agent may do. The program shows every action of every company, and asks about each one:
 
 ```bash
-jq -n --rawfile key secrets/agent-1.pub '{agent: "agent-1", agent_key: ($key | rtrimstr("\n")),
-        companies: {"company-a": ["read_claim"], "company-b": ["read_claim"]},
-        expires_at: (now + 3600 | todate)}' |
-  curl -s localhost:8081/mandates -H "Authorization: Bearer $(cat secrets/dana.secret)" -d @- \
-  > secrets/mandate.json
+go run ./scripts/give dana agent-1
 ```
+
+- `alone`: the agent does it without asking. It appears only where the company allows it.
+- `ask`: dana approves each request.
+- `no`: denied.
+
+For the example below, type `alone` for `read_claim` at both companies and `no` for the rest, then `1` hour and `yes`. The mandate is saved in
+`secrets/mandate.json`. Until the last `yes` nothing is signed, and Ctrl+C stops it.
 
 The agent uses it. `agentsign` signs this one request, and the proof works once and for one minute:
 
@@ -66,11 +69,12 @@ notification. Type `yes` or `no`:
 go run ./scripts/approvals dana
 ```
 
-To see it, give a mandate with `"cancel_policy"` in the list of company-a, and ask for that action. The agent gets
-status 202 and `waiting for approval`. The question warns about an open claim, and also when the claim
+To see it, give a mandate with `ask` for `cancel_policy` at company-a, and ask for that action. The agent gets
+status 202 and `waiting for approval`. The question shows what the action does, in the words of the company, and warns about an open claim, and also when the claim
 could not be checked. If the claim changes before you answer, a yes is not carried out. The rules are in the form of each company, in
 `companies/`: `allow`, `ask` or `deny` for each action. After a change, start the authority and the broker again with `up -d --build`, because both have a copy.
-A rule that became less strict counts only for new mandates.
+A rule that became less strict counts only for new mandates. If you change a text or a field of an
+action, mandates that were already given stop working for this action, and the agent gets `the company changed this action after the person agreed`.
 
 ### See what your agent tried
 

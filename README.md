@@ -22,6 +22,7 @@ exist. Every company and customer in it is invented, and the companies here are 
 
 ## What it does
 
+- **Lets the person choose from a list.** Each company says what an agent can do there. The person answers for each action: alone, ask me, or no.
 - **Limits the agent.** An action that the mandate does not allow never reaches the company.
 - **Asks before a risky action.** Cancelling a policy waits for the person's yes. The question shows what the
   agent did not say, such as an open claim.
@@ -131,14 +132,16 @@ For every request the broker asks these questions, in this order:
 2. Did the agent that the mandate names sign this request, just now and for the first time?
 3. Has the person revoked it?
 4. Does it allow this action at this company?
-5. What does the form of this company say, in [companies/](companies): allow, ask the person, or deny?
+5. What does the form of this company say, in [companies/](companies): allow, ask the person, or deny? And does the action still mean what the
+   person agreed to?
 6. Does the request have only the details that the form lists?
 7. Is the decision saved in the audit log?
 
 If any answer is no, or cannot be found out, the request is denied and never reaches the company. When the mandate and the
 rules of the company disagree, the stricter one wins.
 
-A mandate is a JWT signed with Ed25519. The companies know three actions: `read_claim` is allowed at once, and
+A mandate is a JWT signed with Ed25519. For each action it has the rule that the person chose, which can be stricter than the company and never
+less strict, and a fingerprint of the text that they read. The companies know three actions: `read_claim` is allowed at once, and
 `update_address` and `cancel_policy` wait for the person. No answer within an hour is a no.
 
 The whole design is in [docs/design.md](docs/design.md), and the reason and the price of each decision in
@@ -175,7 +178,7 @@ after a stolen mandate worked, the next step was a key for each agent.
 | `companies/` | The form of each company: its actions, their details and their rules |
 | `agents/` | Two agents in Python: a scripted one, and one that uses Gemini |
 | `lab/`, `experiments/` | A local page and scripts that run the Gemini agent many times, with the raw results |
-| `deploy/`, `scripts/` | Docker Compose, Kubernetes, the demo, and the tools that create keys and ask for approval |
+| `deploy/`, `scripts/` | Docker Compose, Kubernetes, the demo, the tools that create keys, and the two programs for a person: `give` and `approvals` |
 | `docs/` | [How to run it](docs/running.md) · [design](docs/design.md) · [decisions](docs/decisions.md) · [threat model](docs/threat-model.md) · [three flaws](docs/three-flaws.md) · [all the attacks and experiments](docs/findings.md) · [what already exists](docs/research.md) · [notes for scaling](docs/scaling.md) |
 
 ## License

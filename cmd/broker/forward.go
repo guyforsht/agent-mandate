@@ -30,7 +30,7 @@ func (b *broker) handleForward(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	signed := signedRequest(r, body, token, company, action)
+	signed := b.signedRequest(r, body, token, company, action)
 	m, fromMandate := mandate.Check(signed, b.publicKey, b.memory())
 	decision := b.policy.Decide(fromMandate, company, action)
 	if _, known := b.companies[company]; fromMandate.Allowed && !known {
@@ -58,13 +58,14 @@ func (b *broker) handleForward(w http.ResponseWriter, r *http.Request) {
 }
 
 // signedRequest collects what Check needs.
-func signedRequest(r *http.Request, body []byte, token, company, action string) mandate.Request {
+func (b *broker) signedRequest(r *http.Request, body []byte, token, company, action string) mandate.Request {
 	return mandate.Request{
 		// RequestURI is the address exactly as it was sent, before Go cleans it.
 		Request: proof.Request{Method: r.Method, URI: r.RequestURI, Body: body, Mandate: token},
 		Proof:   r.Header.Get(proof.Header),
 		Company: company,
 		Action:  action,
+		Meaning: b.forms.Meaning(company, action),
 	}
 }
 

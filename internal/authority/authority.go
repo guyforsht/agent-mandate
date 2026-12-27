@@ -24,7 +24,7 @@ type Authority struct {
 	DB     *store.Store // revokes, questions, reports and the log of the person's side
 	Audit  *audit.Log
 	Forms  form.Forms        // what each company offers
-	Policy policy.Policy     // the rules in the forms, which are written in a new mandate
+	Policy policy.Policy     // the rules in the forms. A new mandate may be stricter, and never less strict
 	Guards map[string]string // name of a company to the address of the broker in front of it
 }
 
@@ -33,6 +33,7 @@ type Authority struct {
 func (a *Authority) PeopleHandler() http.Handler {
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /hello", web.HandleHello)
+	mux.HandleFunc("GET /forms", a.handleForms)
 	mux.HandleFunc("POST /mandates", a.handleIssue)
 	mux.HandleFunc("POST /mandates/{id}/revoke", a.handleRevoke)
 	mux.HandleFunc("GET /approvals", a.handleWaiting)

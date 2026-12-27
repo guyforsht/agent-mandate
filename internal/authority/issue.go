@@ -16,10 +16,10 @@ import (
 
 // issueRequest has no person field: the person comes only from the secret.
 type issueRequest struct {
-	Agent     string              `json:"agent"`
-	AgentKey  string              `json:"agent_key"` // the public key of the agent
-	Companies map[string][]string `json:"companies"` // the actions that the person chose at each company
-	ExpiresAt time.Time           `json:"expires_at"`
+	Agent     string            `json:"agent"`
+	AgentKey  string            `json:"agent_key"` // the public key of the agent
+	Companies mandate.Companies `json:"companies"` // what the person chose, with the meaning from GET /forms
+	ExpiresAt time.Time         `json:"expires_at"`
 }
 
 // Issued is the answer to a person who gave a mandate.
@@ -50,8 +50,7 @@ func (a *Authority) handleIssue(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	companies, err := withRules(req.Companies, a.Policy)
-	if err != nil {
+	if err := a.check(req.Companies); err != nil {
 		a.refuse(w, http.StatusBadRequest, "issue", name, err.Error())
 		return
 	}
@@ -60,7 +59,7 @@ func (a *Authority) handleIssue(w http.ResponseWriter, r *http.Request) {
 		Person:    name,
 		Agent:     req.Agent,
 		AgentKey:  agentKey,
-		Companies: companies,
+		Companies: req.Companies,
 		ExpiresAt: req.ExpiresAt,
 	}, a.Key)
 	if errors.Is(err, mandate.ErrInvalid) {
@@ -87,24 +86,37 @@ func (a *Authority) handleIssue(w http.ResponseWriter, r *http.Request) {
 	web.WriteJSON(w, http.StatusCreated, Issued{ID: id, Mandate: token})
 }
 
-// withRules adds to each action that the person chose the rule that the company has for it now. An
-// action that the company does not offer is an error: otherwise the person would think that they gave it.
-func withRules(chosen map[string][]string, rules policy.Policy) (mandate.Companies, error) {
-	companies := mandate.Companies{}
+// check compares what the person chose with the forms. A mandate that gives less than the person thinks, or more than
+// the company offers, is an error and not a smaller mandate.
+func (a *Authority) check(chosen mandate.Companies) error {
 	for company, actions := range chosen {
-		companies[company] = map[string]mandate.Rule{}
-		for _, action := range actions {
-			switch rules.Rule(company, action) {
-			case policy.Allow:
-				companies[company][action] = mandate.Allow
-			case policy.NeedsApproval:
-				companies[company][action] = mandate.Ask
-			default:
-				return nil, fmt.Errorf("%q does not offer the action %q", company, action)
+		for action, grant := range actions {
+			offered := a.offered(company, action)
+			if offered == "" {
+				return fmt.Errorf("%q does not offer the action %q", company, action)
+			}
+			if grant.Rule == mandate.Allow && offered != mandate.Allow {
+				return fmt.Errorf("%q asks the person every time for %q, so the rule cannot be allow", company, action)
+			}
+			if grant.Meaning != a.Forms.Meaning(company, action) {
+				return fmt.Errorf("%q at %q is not what the person read. Read the forms again", action, company)
 			}
 		}
 	}
-	return companies, nil
+	return nil
+}
+
+// offered returns the rule of a company for an action, in the words of a mandate. It is empty if the company does not
+// offer it.
+func (a *Authority) offered(company, action string) mandate.Rule {
+	switch a.Policy.Rule(company, action) {
+	case policy.Allow:
+		return mandate.Allow
+	case policy.NeedsApproval:
+		return mandate.Ask
+	default:
+		return ""
+	}
 }
 
 // refuse logs and answers a request to issue or revoke that is not accepted.

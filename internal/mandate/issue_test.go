@@ -12,7 +12,7 @@ func validRequest(now time.Time) Mandate {
 		Person:    "dana",
 		Agent:     "agent-1",
 		AgentKey:  make(ed25519.PublicKey, ed25519.PublicKeySize),
-		Companies: Companies{"company-a": {"read_claim": Allow}, "company-b": {"read_claim": Allow}},
+		Companies: Companies{"company-a": {"read_claim": {Allow, "m"}}, "company-b": {"read_claim": {Allow, "m"}}},
 		ExpiresAt: now.Add(time.Hour),
 	}
 }
@@ -73,12 +73,13 @@ func TestValidate(t *testing.T) {
 		{"no agent key", func(m *Mandate) { m.AgentKey = nil }, false},
 		{"short agent key", func(m *Mandate) { m.AgentKey = m.AgentKey[:31] }, false},
 		{"no companies", func(m *Mandate) { m.Companies = nil }, false},
-		{"empty company name", func(m *Mandate) { m.Companies[""] = map[string]Rule{"read_claim": Allow} }, false},
+		{"empty company name", func(m *Mandate) { m.Companies[""] = map[string]Grant{"read_claim": {Allow, "m"}} }, false},
 		{"no actions", func(m *Mandate) { m.Companies["company-b"] = nil }, false},
-		{"empty action name", func(m *Mandate) { m.Companies["company-b"][""] = Allow }, false},
-		{"different actions", func(m *Mandate) { m.Companies["company-b"]["cancel_policy"] = Ask }, true},
-		{"unknown rule", func(m *Mandate) { m.Companies["company-b"]["read_claim"] = "yes" }, false},
-		{"empty rule", func(m *Mandate) { m.Companies["company-b"]["read_claim"] = "" }, false},
+		{"empty action name", func(m *Mandate) { m.Companies["company-b"][""] = Grant{Allow, "m"} }, false},
+		{"different actions", func(m *Mandate) { m.Companies["company-b"]["cancel_policy"] = Grant{Ask, "m"} }, true},
+		{"unknown rule", func(m *Mandate) { m.Companies["company-b"]["read_claim"] = Grant{"yes", "m"} }, false},
+		{"empty rule", func(m *Mandate) { m.Companies["company-b"]["read_claim"] = Grant{"", "m"} }, false},
+		{"no meaning", func(m *Mandate) { m.Companies["company-b"]["read_claim"] = Grant{Allow, ""} }, false},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {

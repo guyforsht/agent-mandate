@@ -42,27 +42,37 @@ CREATE TABLE IF NOT EXISTS approvals (
 	details    TEXT NOT NULL,
 	status     TEXT NOT NULL,
 	expires_at INTEGER NOT NULL,
-	claim      TEXT NOT NULL DEFAULT 'not checked'
+	claim      TEXT NOT NULL DEFAULT 'not checked',
+	meaning    TEXT NOT NULL DEFAULT ''
 )`
 
-const approvalColumns = `id, mandate_id, person, agent, company, action, details, claim, expires_at`
+const approvalColumns = `id, mandate_id, person, agent, company, action, details, claim, meaning, expires_at`
 
-// addClaimColumn updates a database that was made before approvals had a claim.
-func addClaimColumn(db *sql.DB) error {
-	var exists bool
-	err := db.QueryRow(`SELECT EXISTS (SELECT 1 FROM pragma_table_info('approvals') WHERE name = 'claim')`).Scan(&exists)
-	if err != nil || exists {
-		return err
+// addNewColumns updates a database that was made before approvals had a claim or a meaning. A request with no
+// meaning can no longer be approved.
+func addNewColumns(db *sql.DB) error {
+	for _, column := range []struct{ name, start string }{{"claim", "'not checked'"}, {"meaning", "''"}} {
+		var exists bool
+		if err := db.QueryRow(`SELECT EXISTS (SELECT 1 FROM pragma_table_info('approvals') WHERE name = ?)`, column.name).Scan(&exists); err != nil {
+			return err
+		}
+		if exists {
+			continue
+		}
+		if _, err := db.Exec(`ALTER TABLE approvals ADD COLUMN ` + column.name + ` TEXT NOT NULL DEFAULT ` + column.start); err != nil {
+			return err
+		}
 	}
-	_, err = db.Exec(`ALTER TABLE approvals ADD COLUMN claim TEXT NOT NULL DEFAULT 'not checked'`)
-	return err
+	return nil
 }
 
 // Approval is one request that waits for the person. Details is exactly what will be sent to
-// the company if the person approves. Claim is the status of the person's claim when they were asked.
+// the company if the person approves. Claim is the status of the person's claim when they were asked, and
+// Meaning is what the action meant then, see form.Forms.
 type Approval struct {
 	ID, MandateID, Person, Agent    string
 	Company, Action, Details, Claim string
+	Meaning                         string
 	ExpiresAt                       time.Time
 }
 
@@ -120,8 +130,8 @@ func (s *Store) AskApproval(a Approval, now time.Time) (string, error) {
 	}
 
 	id = rand.Text()
-	if _, err := tx.Exec(`INSERT INTO approvals (`+approvalColumns+`, status) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-		id, a.MandateID, a.Person, a.Agent, a.Company, a.Action, a.Details, a.Claim, a.ExpiresAt.Unix(), waiting); err != nil {
+	if _, err := tx.Exec(`INSERT INTO approvals (`+approvalColumns+`, status) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+		id, a.MandateID, a.Person, a.Agent, a.Company, a.Action, a.Details, a.Claim, a.Meaning, a.ExpiresAt.Unix(), waiting); err != nil {
 		return "", fmt.Errorf("save approval: %w", err)
 	}
 	if err := tx.Commit(); err != nil {
@@ -176,7 +186,7 @@ func (s *Store) approvals(query string, values ...any) ([]Approval, error) {
 	for rows.Next() {
 		var a Approval
 		var expires int64
-		if err := rows.Scan(&a.ID, &a.MandateID, &a.Person, &a.Agent, &a.Company, &a.Action, &a.Details, &a.Claim, &expires); err != nil {
+		if err := rows.Scan(&a.ID, &a.MandateID, &a.Person, &a.Agent, &a.Company, &a.Action, &a.Details, &a.Claim, &a.Meaning, &expires); err != nil {
 			return nil, fmt.Errorf("read approvals: %w", err)
 		}
 		a.ExpiresAt = time.Unix(expires, 0).UTC()

@@ -177,7 +177,13 @@ func TestApprovalIsNotEnough(t *testing.T) {
 		"action not in policy": {func(_ *testing.T, b *system, _ string) {
 			b.policy = policy.Policy{"company-a": {"read_claim": policy.Allow}, "company-b": everything}
 		}, "denied by the policy"},
-		"company not in policy":               {func(_ *testing.T, b *system, _ string) { b.policy = policy.Policy{"company-b": everything} }, "denied by the policy"},
+		"company not in policy": {func(_ *testing.T, b *system, _ string) { b.policy = policy.Policy{"company-b": everything} }, "denied by the policy"},
+		"the action changed at the broker": {func(_ *testing.T, b *system, _ string) {
+			b.forms = changedForms(b.forms, "cancel_policy")
+		}, mandate.Changed},
+		"the action changed at the authority": {func(_ *testing.T, b *system, _ string) {
+			b.home.Forms = changedForms(b.home.Forms, "cancel_policy")
+		}, mandate.Changed},
 		"the log cannot be saved":             {func(t *testing.T, b *system, _ string) { b.audit = closedLog(t) }, "cannot log the decision"},
 		"the authority's log cannot be saved": {func(t *testing.T, b *system, _ string) { b.home.Audit = closedLog(t) }, "cannot log the decision"},
 		"used approvals cannot be saved":      {func(t *testing.T, b *system, _ string) { b.db.Close() }, "cannot check whether the approval was used"},
@@ -225,7 +231,7 @@ func TestApprovalEndsWithTheMandate(t *testing.T) {
 	b, _, _, _, _ := newAskingBroker(t)
 	end := time.Now().Add(10 * time.Minute)
 	_, token, err := mandate.Issue(mandate.Mandate{Person: "dana", Agent: "agent-1", AgentKey: agentPublic,
-		Companies: allowed([]string{"company-a"}, allActions), ExpiresAt: end}, b.home.Key)
+		Companies: allowed(b, []string{"company-a"}, allActions), ExpiresAt: end}, b.home.Key)
 	if err != nil {
 		t.Fatal(err)
 	}

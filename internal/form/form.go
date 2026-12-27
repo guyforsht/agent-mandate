@@ -5,6 +5,8 @@ package form
 
 import (
 	"bytes"
+	"crypto/sha256"
+	"encoding/base64"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -194,6 +196,25 @@ func noRepeats(decoder *json.Decoder) error {
 	}
 	_, err = decoder.Token() // the closing }
 	return err
+}
+
+// Meaning returns a fingerprint of everything in an action that a person reads before they agree, or that the agent
+// can fill in. A person agrees to this, and not to a name. If the action or the company is not here, it returns "".
+//
+// The rule is not in it: the stricter one of the form and the mandate always wins, so a change there is safe. The hash is
+// not cut to a shorter one, because the company writes both the old text and the new one, and could look for two that match.
+func (f Forms) Meaning(company, action string) string {
+	a, known := f[company].Actions[action]
+	if !known {
+		return ""
+	}
+	a.Rule = ""
+	text, err := json.Marshal(a) // JSON marks where each text ends, and always writes the fields in the same order
+	if err != nil {
+		return "" // and then every request is denied
+	}
+	sum := sha256.Sum256(text)
+	return base64.RawURLEncoding.EncodeToString(sum[:])
 }
 
 // Policy returns the rule of each action at each company.

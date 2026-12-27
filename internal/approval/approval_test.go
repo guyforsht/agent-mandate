@@ -14,7 +14,7 @@ import (
 
 func example() Approval {
 	return Approval{ID: "r-1", MandateID: "m-1", Person: "dana", Company: "company-a", Action: "update_address",
-		Details: `{"address":"5 New Street"}`, Claim: "in review", ExpiresAt: time.Now().Add(MaxAge).Truncate(time.Second)}
+		Details: `{"address":"5 New Street"}`, Claim: "in review", Meaning: "m", ExpiresAt: time.Now().Add(MaxAge).Truncate(time.Second)}
 }
 
 func TestSignAndVerify(t *testing.T) {
@@ -76,6 +76,7 @@ func TestVerifyRejects(t *testing.T) {
 		"no algorithm":    none,
 		"HMAC":            hmac,
 		"expired":         sign(func(a *Approval) { a.ExpiresAt = time.Now().Add(-time.Second) }, privateKey),
+		"no meaning":      sign(func(a *Approval) { a.Meaning = "" }, privateKey),
 		"no id":           sign(func(a *Approval) { a.ID = "" }, privateKey),
 		"no mandate":      sign(func(a *Approval) { a.MandateID = "" }, privateKey),
 		"no person":       sign(func(a *Approval) { a.Person = "" }, privateKey),
