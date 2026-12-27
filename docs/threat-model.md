@@ -14,7 +14,7 @@ in it, with the attack and the fix, are in [three-flaws.md](three-flaws.md).
 
 | | What | If it fails |
 | --- | --- | --- |
-| P1 | **Actions at a company.** Nothing is done that the person did not allow | A cancelled policy, a changed address |
+| P1 | **Actions at a company.** Nothing is done that the person did not allow | A cancelled policy, a changed address, a payment |
 | P2 | **The customer's data** at a company | A stranger reads a claim |
 | P3 | **The power to stop.** A revoke works at once, everywhere | A stolen or wrong mandate keeps working |
 | P4 | **The signing key and the secrets of people** | Anyone can write a mandate for anyone |
@@ -116,6 +116,7 @@ The type is from STRIDE: **S**poofing, **T**ampering, **R**epudiation, **I**nfor
 | T17 | Uses one signed text as another, or a yes twice | A3 to A5 | S, E | A type with a version in each signed text. A yes works once, for a minute | `TestVerifyOnlyMandates`, `TestVerifyRejects`, `TestApprovalWorksOnce` |
 | T18 | Blames an honest agent in a report to its person, or writes to the person through the name of an action | A1, A3 to A5 | S | The authority checks the signature of the agent itself, and each request counts once. Only names from the form of the company are shown. **A company can still lie about the result, or hide a report** | `TestThiefIsNotReportedAsTheAgent`, `TestDishonestBrokerCannotBlameTheAgent`, `TestReportHasNoTextOfTheAgent` |
 | T19 | Changes what an action does after the person agreed, and keeps its name | A5 | T, E | The mandate has a fingerprint of the text that the person read. It is compared with the form on every request, and again after a yes. **A company that does not change its text is not noticed,** see N7 | `TestFormChangesAfterSigning`, `TestApprovalIsNotEnough`, `TestSignsOnlyWhatWasRead` |
+| T20 | Pays more than the person allowed, with a strange amount or with two amounts in one request | A1, A4 | T, E | An amount has one way to write it, and it is read from the same text that the company receives. The currency is in the form, and the agent does not send it. No limit in the mandate means no payment. The authority checks it again | `TestPayments`, `TestAmount`, `TestAuthorityChecksTheAmountAgain` |
 
 **The checker and the builder are the same.** We wrote the attacks and the fixes, so there may be flaws that we did not think of.
 No outside person tested it.
@@ -138,6 +139,7 @@ The order is our opinion of the risk **if this were used with real customers**. 
 | N10 | **A company is not told at the moment of an attack,** and a slow or careful attacker gives no alert at all | Medium | A company can ask for its alerts from the last 24 hours. They find a proof that was used again, a mandate without the agent's key, and 5 denials in 10 minutes. The person gets a report if `scripts/approvals` is open | Send alerts out, and measure the numbers on real agents |
 | N11 | **The authority is broken into, or someone answers in its place.** The first can write any mandate. The second can say "not revoked" | High | Agents and companies cannot reach it, and its container has read-only files and no capabilities. The answer about a revoke is not signed | Keep the key in a KMS, and certificates between the two programs |
 | N12 | **The authority stops, or is slow.** Then every request is denied, at every company | Medium | Nothing. It is the price of a revoke that works at once | More than one authority with a shared database |
+| N13 | **Many small payments.** An agent that may pay 100 alone pays it again and again | High | Each payment is in the log, and one revoke stops it. The program that gives the mandate warns about it. `TestManySmallPaymentsPass` shows it | A total for the whole mandate |
 
 Smaller limits, in no order:
 
