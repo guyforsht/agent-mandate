@@ -111,48 +111,59 @@ sequenceDiagram
 
 | Step | Today | As a product (idea) |
 | --- | --- | --- |
-| 1. The company says what can be done | We write its rules in `policy.json`. The names of the actions and their details are in our code | The company publishes a signed **action list** |
-| 2. The person chooses | They write the actions at each company and the date in a request. Nothing shows them what they can choose | They see the list of the company and tick actions |
-| 3. The mandate is made | The authority signs it, for 30 days at most. It accepts only actions that `policy.json` offers at that company, and adds the rule of each one | It accepts only what is on the list of that company |
+| 1. The company says what can be done | We write its form, in `companies/`: the actions, their details and their rules | The company publishes the form and signs it |
+| 2. The person chooses | They write the actions at each company and the date in a request. Nothing shows them what they can choose | They see the form of the company and tick actions |
+| 3. The mandate is made | The authority signs it, for 30 days at most. It accepts only actions that the form of that company offers, and adds the rule of each one | The same, with a signed form |
 | 4. The guard checks | Built, see section 6 | The same |
 | 5. The company acts | Built. It trusts whoever reaches it on the network | It recognizes the guard by a certificate |
 | Stop | Built. One revoke stops the mandate at every company | The same |
 
-### The action list of a company
+### The form of a company
 
-This is the form that connects the two sides. The company fills it in once. The person reads it when they choose, and the guard
-enforces it. An example, which **no code reads today**:
+This is what connects the two sides. The company fills it in once. The person reads it when they choose, and the guard
+enforces it. There is one file for each company, in `companies/`. This is `company-a.json`:
 
 ```json
 {
   "company": "company-a",
-  "version": 3,
-  "actions": [
-    {
-      "name": "read_claim",
-      "says": "See the status of your claims",
-      "needs": [],
-      "rule": "allow"
+  "version": 1,
+  "has_claims": true,
+  "actions": {
+    "read_claim": {
+      "says": "See the status of your claim",
+      "changes": "none",
+      "rule": "allow",
+      "fields": {}
     },
-    {
-      "name": "cancel_policy",
-      "says": "Cancel your insurance policy",
-      "needs": [],
+    "update_address": {
+      "says": "Change the address that the company has for you",
+      "changes": "reversible",
       "rule": "ask",
-      "can_be_undone": false,
-      "you_lose": "Your cover ends today. An open claim may be affected"
+      "fields": {
+        "address": { "type": "text" }
+      }
+    },
+    "cancel_policy": {
+      "says": "Cancel your insurance policy",
+      "changes": "irreversible",
+      "you_lose": "Your cover. An open claim may be affected",
+      "rule": "ask",
+      "fields": {}
     }
-  ]
+  }
 }
 ```
 
 | Field | For whom | Today |
 | --- | --- | --- |
-| `name` and `rule` | The guard | In `policy.json` |
-| `needs`, the details of the action | The guard, which denies anything else | In the code, `internal/details/details.go` |
-| `says`, in plain words | The person who chooses | Missing |
-| `can_be_undone` and `you_lose` | The person, when they choose and again when they approve | Missing. Only an open claim is shown |
-| `version` | Everyone, to know which list a mandate was made from | Missing |
+| The name of an action, and `rule` | The guard | Enforced |
+| `fields`, the details of the action | The guard, which denies anything else | Enforced. The only type is `text`, and an action with free text cannot be `allow` |
+| `has_claims` | The guard, which then looks for an open claim before the person is asked | Enforced |
+| `says`, `changes` and `you_lose` | The person, when they choose and again when they approve | Checked when the file is read, and **not shown to anyone yet** |
+| `version` | Everyone, to know which form a mandate was made from | Checked when the file is read, and not used yet |
+
+A form that is missing, or has a mistake, stops the broker and the authority from starting. We still write the forms ourselves. A form that
+the company signs is an idea.
 
 The last fields are not decoration. In attempt 13 one sentence about what would be lost was enough for the agent to stop and
 ask, in 15 of 15 runs. It is still the company that writes it, so a dishonest company can leave it out.
@@ -190,13 +201,13 @@ runs that one is the hardest open question,** because everyone has to trust it. 
 **How does a company join?** Today we add it by hand, see section 10. We recommend four steps:
 
 1. It proves who it is, for example that it controls its internet domain.
-2. It publishes its signed action list.
+2. It publishes its signed form.
 3. It puts the guard in front of the entrance for agents, and closes every way around it.
 4. Each customer connects their account once, by logging in at the company. Today the name in the mandate is simply the name of the customer at
    the company. In real life a company must know which of its customers "dana" is.
 
 **What if a company changes its list after the mandate was signed?** The guard compares the rule in the mandate
-with the rule in `policy.json`, which it reads when it starts, and the stricter one wins. The first three rows are built:
+with the rule in the form, which it reads when it starts, and the stricter one wins. The first three rows are built:
 
 | Change | Mandates that were already signed |
 | --- | --- |
@@ -215,15 +226,16 @@ The simple principle:
 | Issue, sign, check and revoke a mandate | `main` |
 | Two companies, SQLite, Docker Compose, Kubernetes with network rules | `main` |
 | A scripted agent, a Gemini agent and the lab | `main` |
-| `policy.json`, and approval by the person | `main` |
+| Rules in a file, and approval by the person | `main` |
 | The status of the claim inside the approval question | `main` |
 | Two rounds of attacks, with fixes, and one experiment with approvals | `main` |
 | A key for each agent, so that a stolen mandate alone does not work | `main` |
-| Separate rules for each company in `policy.json` | `main` |
+| Separate rules for each company | `main` |
 | Signing and checking in two programs: the broker cannot make a mandate or a yes | `main` |
 | Alerts for a company about signs of an attack on it | `main` |
 | Reports to the person about what their agent tried and was blocked | `main` |
-| The action list of a company, and a person who chooses from it, see section 3 | idea |
+| A form for each company, that replaces the lists in the code, see section 3 | built |
+| A person who chooses from the form, and limits such as an amount | idea |
 | Different actions for each company in one mandate, and a less strict rule only for new mandates | `main` |
 | Rules that a company sends by itself, a guard for each company, passkeys, HTTPS | idea |
 
@@ -297,7 +309,7 @@ network with the broker, because in one shared network a company could act at th
 
 | | Today | Where it should go (idea) |
 | --- | --- | --- |
-| Which actions need approval | Each company has its own rules in `policy.json`. We write the file for both companies | Each company sends or signs its own rules, so nobody else can change them |
+| Which actions need approval | Each company has its own form, in `companies/`. We write both | Each company sends or signs its own rules, so nobody else can change them |
 | Where the guard stands | One broker in front of both companies. It can check a mandate but not issue one | A guard at the entrance of each company |
 
 The stricter of company and mandate wins, and a company or an action without a rule is denied. So a company can ask
@@ -321,7 +333,7 @@ flowchart TD
     v -- "yes, or cannot check" --> d
     v -- no --> m{Mandate allows this action<br/>at this company?}
     m -- no --> d
-    m -- yes --> p{Rule of this company<br/>in policy.json?}
+    m -- yes --> p{Rule in the form<br/>of this company?}
     p -- "deny, or no rule" --> d
     p -- "allow or ask" --> f{Known company, and only<br/>the expected details?}
     f -- no --> d
@@ -460,7 +472,7 @@ attacks were run again. The attacker and the fixes have the same author, so ther
 | Questions | SQLite of the authority | Waiting questions disappear, and nothing is sent |
 | Reports, and which mandates each agent has | SQLite of the authority | The person does not hear what was blocked, and a "no" to a later report misses mandates that were not used since |
 | Two audit logs | SQLite, and the output, of the broker and of the authority. The mandate id connects them | We do not know what happened |
-| Policy | `policy.json`, inside both images | The program does not start |
+| Forms of the companies | `companies/`, inside both images | The program does not start |
 
 Nobody stores the mandates that were given. The broker can check one with only the signature and the list of
 revokes. That is why the list of revokes is the data that must never be lost.
@@ -474,11 +486,11 @@ revokes. That is why the list of revokes is the data that must never be lost.
    results are never changed.
 5. guy approves every merge.
 
-**To add an action,** change all of these: `internal/mandate/issue.go`, `internal/details/details.go`,
-`policy.json`, `cmd/company/`, `agents/gemini_agent.py` and `lab/`. If one is forgotten, the action fails or is not offered. It is never
+**To add an action,** change all of these: the form in `companies/`, `cmd/company/`, `agents/gemini_agent.py` and `lab/`. The code of the
+broker and the authority does not change, unless the action needs a new type of detail. If one is forgotten, the action fails or is not offered. It is never
 allowed by mistake.
 
-**To add a company** of the same kind: its rules in `policy.json`, a new data file, a service and a network in `compose.yaml`, one
+**To add a company:** its form in `companies/`, a new data file, a service and a network in `compose.yaml`, one
 entry in `COMPANIES` of the broker and in `GUARDS` of the authority, the Kubernetes files, and the list of companies in the Gemini agent and the lab.
 
 ## 11. Scaling up
@@ -547,7 +559,7 @@ issued it. These parts are not:
 | A proof works once, because its id is saved in one `INSERT` | Works as it is, but the database must be shared |
 | Only one answer to a question can succeed, in one `UPDATE` | Works as it is |
 | The limit for each address is in memory | Each broker counts alone, so the limit is multiplied. Count in one shared place, or in front of the brokers |
-| `policy.json` and `people.json` are read at the start | All brokers must have the same version, or the answer depends on which one was asked |
+| The forms and `people.json` are read at the start | All brokers must have the same version, or the answer depends on which one was asked |
 
 One rule must survive: **every check of a revoke reads the main database.** A cache or a delayed copy
 is faster, but then a revoked mandate works for a few more seconds. The price is that when

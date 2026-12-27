@@ -100,8 +100,8 @@ For every request, the broker checks in this order:
 2. The agent that the mandate names signed this request, less than a minute ago, and it is the first time.
 3. The person has not revoked it. The broker asks the authority on every request.
 4. It allows this action at this company.
-5. The rules of this company, in [policy.json](policy.json), allow the action, ask for approval, or deny it.
-6. The request has only the details that this action needs. `update_address` needs an address, and the
+5. The form of this company, in [companies/](companies), allows the action, asks for approval, or denies it.
+6. The request has only the details that the form lists for this action. `update_address` needs an address, and the
    other two need nothing.
 7. The decision is saved in the audit log.
 
@@ -244,8 +244,9 @@ The reasons and the price of each decision are in [docs/decisions.md](docs/decis
 | `internal/approval/` | The signed yes of a person to one request |
 | `internal/keyfile/` | Creates and loads the keys |
 | `internal/authority/` | The person's side: issues, revokes, asks the person, reports what was blocked, and signs |
-| `internal/link/`, `internal/web/`, `internal/details/` | What the authority and the broker say to each other, and the code that both use |
-| `internal/policy/`, `policy.json` | The rules of each company, and how they combine with a mandate |
+| `internal/link/`, `internal/web/` | What the authority and the broker say to each other, and the code that both use |
+| `internal/form/`, `companies/` | The form of each company: its actions, the details of each one, and its rule |
+| `internal/policy/` | How the rules of a company combine with a mandate |
 | `internal/store/`, `internal/audit/` | The database and the audit log |
 | `internal/person/` | Recognizes a person by their secret |
 | `internal/detect/` | Finds signs of an attack in the log, for the company that asks |
