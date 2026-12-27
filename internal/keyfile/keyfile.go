@@ -1,5 +1,5 @@
-// Package keyfile keeps an Ed25519 private key in a file: the broker's signing key, or the key
-// of one agent.
+// Package keyfile keeps an Ed25519 key in a file: the key that signs mandates, the public half of it, or
+// the key of one agent.
 package keyfile
 
 import (
@@ -57,4 +57,39 @@ func Create(path string) (ed25519.PublicKey, error) {
 		return nil, err
 	}
 	return publicKey, file.Close()
+}
+
+// SavePublic saves the public half of a key. It is not a secret, so everyone may read the file. An old file
+// is replaced, because it belongs to a key that is not used any more.
+func SavePublic(path string, key ed25519.PublicKey) error {
+	data, err := x509.MarshalPKIXPublicKey(key)
+	if err != nil {
+		return err
+	}
+	return os.WriteFile(path, pem.EncodeToMemory(&pem.Block{Type: "PUBLIC KEY", Bytes: data}), 0o644)
+}
+
+// LoadPublic reads a public key that SavePublic saved. A private key is an error: a program that only
+// checks signatures must not have one.
+func LoadPublic(path string) (ed25519.PublicKey, error) {
+	data, err := os.ReadFile(path)
+	if err != nil {
+		return nil, fmt.Errorf("load public key: %w", err)
+	}
+	block, _ := pem.Decode(data)
+	if block == nil {
+		return nil, errors.New("load public key: file is not PEM")
+	}
+	if block.Type != "PUBLIC KEY" {
+		return nil, fmt.Errorf("load public key: the file has a %q", block.Type)
+	}
+	parsed, err := x509.ParsePKIXPublicKey(block.Bytes)
+	if err != nil {
+		return nil, fmt.Errorf("load public key: %w", err)
+	}
+	key, ok := parsed.(ed25519.PublicKey)
+	if !ok {
+		return nil, errors.New("load public key: not an Ed25519 key")
+	}
+	return key, nil
 }

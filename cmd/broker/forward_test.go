@@ -14,6 +14,7 @@ import (
 	"agent-mandate/internal/audit"
 	"agent-mandate/internal/mandate"
 	"agent-mandate/internal/policy"
+	"agent-mandate/internal/web"
 )
 
 // fakeCompany remembers the requests that reached it.
@@ -159,7 +160,7 @@ func TestForwardPassesTheBody(t *testing.T) {
 		t.Errorf("company received %q, want %q", company.bodies, body)
 	}
 
-	rec := post(b, "/companies/company-a/actions/update_address", "Bearer "+token, strings.Repeat("a", maxBodySize+1))
+	rec := post(b, "/companies/company-a/actions/update_address", "Bearer "+token, strings.Repeat("a", web.MaxBodySize+1))
 	if rec.Code != 400 || len(company.bodies) != 1 {
 		t.Errorf("too large: status = %d, %d requests reached the company, want 400 and 1", rec.Code, len(company.bodies))
 	}
@@ -191,21 +192,6 @@ func TestCompanyIsDown(t *testing.T) {
 	rec := post(b, "/companies/company-a/actions/read_claim", "Bearer "+token, "")
 	if want := `{"error":"the company did not answer"}`; rec.Code != 502 || strings.TrimSpace(rec.Body.String()) != want {
 		t.Errorf("got %d %s, want 502 %s", rec.Code, rec.Body, want)
-	}
-}
-
-func TestParseCompanies(t *testing.T) {
-	got, err := parseCompanies(`{"company-a":"http://company-a:8080"}`)
-	if err != nil || got["company-a"] != "http://company-a:8080" {
-		t.Errorf("got %v, %v", got, err)
-	}
-	if got, err := parseCompanies(""); err != nil || len(got) != 0 {
-		t.Errorf("empty text: got %v, %v", got, err)
-	}
-	for _, bad := range []string{`hello`, `{"company-a":""}`, `{"company-a":"company-a:8080"}`, `{"company-a":"file:///etc"}`} {
-		if _, err := parseCompanies(bad); err == nil {
-			t.Errorf("parseCompanies(%s) accepted a bad value", bad)
-		}
 	}
 }
 

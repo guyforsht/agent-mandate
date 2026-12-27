@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"agent-mandate/internal/store"
+	"agent-mandate/internal/web"
 )
 
 // answering makes a company that answers every request with this status and text.
@@ -42,7 +43,7 @@ func TestReadClaim(t *testing.T) {
 		"not JSON":                {answering(200, "approved"), claimNotChecked},
 		"the claim is not a text": {answering(200, `{"company":"company-a","customer":"dana","claim":{"a":1}}`), claimNotChecked},
 		"an error with facts":     {answering(500, facts("approved")), claimNotChecked},
-		"too large":               {answering(200, strings.Repeat(" ", maxBodySize)+facts("approved")), claimNotChecked},
+		"too large":               {answering(200, strings.Repeat(" ", web.MaxBodySize)+facts("approved")), claimNotChecked},
 		"redirect":                {func(w http.ResponseWriter, r *http.Request) { http.Redirect(w, r, "/other", 302) }, claimNotChecked},
 	}
 	for name, tt := range tests {

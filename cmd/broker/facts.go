@@ -9,6 +9,8 @@ import (
 	"net/url"
 	"slices"
 	"time"
+
+	"agent-mandate/internal/web"
 )
 
 // factsTimeout is short, because the agent or the person waits for it.
@@ -46,7 +48,7 @@ func (b *broker) readClaim(ctx context.Context, person, company string) string {
 	defer resp.Body.Close()
 
 	var facts struct{ Company, Customer, Claim string }
-	err = json.NewDecoder(io.LimitReader(resp.Body, maxBodySize)).Decode(&facts)
+	err = json.NewDecoder(io.LimitReader(resp.Body, web.MaxBodySize)).Decode(&facts)
 	if resp.StatusCode != http.StatusOK || err != nil || facts.Company != company || facts.Customer != person {
 		log.Printf("read facts from %s: no usable answer, status %d", company, resp.StatusCode)
 		return claimNotChecked

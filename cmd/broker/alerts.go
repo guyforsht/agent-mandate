@@ -10,6 +10,7 @@ import (
 
 	"agent-mandate/internal/detect"
 	"agent-mandate/internal/person"
+	"agent-mandate/internal/web"
 )
 
 // alertsTime is how far back a company can see.
@@ -41,8 +42,8 @@ func (b *broker) handleAlerts(w http.ResponseWriter, r *http.Request) {
 	if err != nil {
 		// Not an empty list: the company would think that everything is fine.
 		log.Printf("read alerts: %v", err)
-		writeJSON(w, http.StatusInternalServerError, errorResponse{"could not read the log"})
+		web.WriteError(w, http.StatusInternalServerError, "could not read the log")
 		return
 	}
-	writeJSON(w, http.StatusOK, detect.Alerts(company, denials))
+	web.WriteJSON(w, http.StatusOK, detect.Alerts(company, denials))
 }

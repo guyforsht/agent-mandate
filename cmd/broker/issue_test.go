@@ -29,7 +29,7 @@ const (
 // newTestStore returns an empty database in a temporary folder.
 func newTestStore(t *testing.T) *store.Store {
 	t.Helper()
-	s, err := openStore(filepath.Join(t.TempDir(), "data", "broker.db"))
+	s, err := store.Start(filepath.Join(t.TempDir(), "data", "broker.db"))
 	if err != nil {
 		t.Fatalf("openStore: %v", err)
 	}

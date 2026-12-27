@@ -3,6 +3,8 @@ package main
 import (
 	"log"
 	"net/http"
+
+	"agent-mandate/internal/web"
 )
 
 type revokeResponse struct {
@@ -21,7 +23,7 @@ func (b *broker) handleRevoke(w http.ResponseWriter, r *http.Request) {
 	id := r.PathValue("id")
 	if err := b.db.Revoke(name, id); err != nil {
 		log.Printf("revoke mandate: %v", err)
-		writeJSON(w, http.StatusInternalServerError, errorResponse{"could not revoke the mandate"})
+		web.WriteError(w, http.StatusInternalServerError, "could not revoke the mandate")
 		return
 	}
 	// The revoke is already saved, so a problem with the log must not hide it from the person.
@@ -29,5 +31,5 @@ func (b *broker) handleRevoke(w http.ResponseWriter, r *http.Request) {
 		log.Printf("log revoke: %v", err)
 	}
 	// Not "revoked": we do not know whether this person has a mandate with this id.
-	writeJSON(w, http.StatusOK, revokeResponse{ID: id, Status: "revoke recorded"})
+	web.WriteJSON(w, http.StatusOK, revokeResponse{ID: id, Status: "revoke recorded"})
 }
