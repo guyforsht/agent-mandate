@@ -51,9 +51,11 @@ func (b *broker) handleForward(w http.ResponseWriter, r *http.Request) {
 	decision = b.logDecision(m.ID, company, action, decision)
 	if decision.Outcome != policy.Allow {
 		web.WriteError(w, status, decision.Reason)
+		b.report(m, signed, decision)
 		return
 	}
 	b.send(r.Context(), w, m.Person, company, action, []byte(content))
+	b.report(m, signed, decision)
 }
 
 // signedRequest collects what Check needs.

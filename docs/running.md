@@ -72,6 +72,32 @@ could not be checked. If the claim changes before you answer, a yes is not carri
 each action of each company. After a change, start the authority and the broker again with `up -d --build`, because both have a copy.
 A rule that became less strict counts only for new mandates.
 
+### See what your agent tried
+
+The same program shows what was blocked, when no question waits. There is one report for each agent, and a notification at most once an hour for
+each. To see one, ask for `cancel_policy` with a mandate that has only `read_claim`:
+
+```
+--- Your agent tried something that was blocked ---
+Agent: agent-1
+Since: 27 Dec 15:04
+Blocked:
+  - cancel_policy at company-a, 3 times
+Allowed without asking you, according to the companies:
+  - read_claim at company-b, 2 times
+Did you ask for this?
+```
+
+| You type | What happens |
+| --- | --- |
+| `yes` | The report is closed. What was blocked stays blocked. If you want the action, give a new mandate |
+| `no` | Every mandate of this agent is revoked, also one that is not in the report. The program then lists what was allowed, so that you can check it at the companies. An agent that you still want needs a new name and a new key: `go run ./scripts/addagent agent-2` |
+
+If someone used a mandate without the key of its agent, the report says so, and does not blame the agent. Type `revoke` or `keep`.
+
+An empty screen means that nothing was reported. A report is lost if the authority did not answer at that moment, and an expired mandate is not
+reported. The same reports are at `GET /reports` of the authority, with dana's secret.
+
 ### See the alerts of a company
 
 A company reads signs of an attack on it from the last 24 hours, with a secret of its own. Create the secret, and start the
@@ -96,7 +122,8 @@ curl -s localhost:8080/alerts -H "Authorization: Bearer $(cat secrets/company-a.
 | `mandate used without the agent's key` | Once is enough | The mandate was stolen. The agent may be honest |
 | `many denials` | 5 in 10 minutes, all signed by the agent | The agent keeps asking for what it may not do, or it has a bug |
 
-`mandate` in the answer is not the id of the mandate. It is a name that only this company sees. An empty list means that
+`actions` says what the requests asked for. A name that this company does not have in `policy.json` is shown as `unknown action`, because the sender can
+write anything there. `mandate` in the answer is not the id of the mandate. It is a name that only this company sees. An empty list means that
 nothing was found, and not that nothing happened. Without `keys/companies.json` the broker works as usual, and nobody can read alerts.
 
 ### Let an agent use the mandate

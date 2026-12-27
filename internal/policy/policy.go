@@ -113,6 +113,25 @@ func (p Policy) Rule(company, action string) Outcome {
 	return p[company][action]
 }
 
+// UnknownAction and UnknownCompany stand for a name that is not in the policy, when a denied request is shown.
+const (
+	UnknownAction  = "unknown action"
+	UnknownCompany = "unknown company"
+)
+
+// Names returns the company and the action of a request in words that may be shown. An agent can ask for an action
+// with any name, so a name that is not in the policy is never passed on. Otherwise it could write a message there.
+func (p Policy) Names(company, action string) (string, string) {
+	rules, known := p[company]
+	if !known {
+		return UnknownCompany, UnknownAction
+	}
+	if _, known := rules[action]; !known {
+		return company, UnknownAction
+	}
+	return company, action
+}
+
 // Decide combines the answer of the mandate with the rule of this company for this action. The
 // policy can only make an answer stricter: it never allows what the mandate does not.
 func (p Policy) Decide(fromMandate mandate.Decision, company, action string) Decision {

@@ -25,6 +25,7 @@ type broker struct {
 	audit     *audit.Log
 	policy    policy.Policy
 	companies map[string]string // name to address
+	strangers recent            // which stolen mandates the authority heard about
 }
 
 // memory is what mandate.Check asks about: the broker remembers used proofs, and the authority knows the revokes.

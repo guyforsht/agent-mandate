@@ -147,7 +147,7 @@ func newAgentRequest(path, authorization, body string) *http.Request {
 // handler returns the program that has this address: the authority for what a person does, and the broker for the
 // rest. The path /approvals alone is at both, so a POST to it goes to the broker.
 func (s *system) handler(req *http.Request) http.Handler {
-	if strings.HasPrefix(req.URL.Path, "/mandates") || strings.HasPrefix(req.URL.Path, "/approvals") && req.URL.Path+req.Method != "/approvalsPOST" {
+	if strings.HasPrefix(req.URL.Path, "/mandates") || strings.HasPrefix(req.URL.Path, "/reports") || strings.HasPrefix(req.URL.Path, "/approvals") && req.URL.Path+req.Method != "/approvalsPOST" {
 		return s.home.PeopleHandler()
 	}
 	return s.routes()

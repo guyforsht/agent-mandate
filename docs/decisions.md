@@ -273,3 +273,26 @@ guard, that is not acceptable. Now `cmd/authority` has the signing key, the peop
   first claim.
 
 Price of all of it: one more program to run, every old mandate stops working, and a new key pair is needed, because the old signing key was in the broker.
+
+## The person hears what was blocked, in one report for each agent
+
+A denied request was answered to the agent and written in the log, and the person was not told. A company could already ask for alerts. Now the broker
+passes each allowed or denied request to the authority, and `scripts/approvals` shows a report: what was blocked, what was allowed, and "did you ask for this?".
+
+- **"Your agent tried" needs the agent's signature,** and the authority checks it itself. Otherwise a thief with a copy of the mandate, or a dishonest
+  company, could blame an honest agent. Without the signature the report says that someone used the mandate. Price: the result is still only the word of the
+  broker, and a company that saw a mandate can cause a false "someone used it".
+- **The report also says what was allowed.** What was blocked did no harm. Price: the broker sends one more message for each request, after the
+  answer of the company, and the agent waits for it. If the authority hangs, that can be 3 seconds.
+- **"No" revokes every mandate of the agent,** and of any other agent with the same key, because a stolen key works with all of them. The authority now saves
+  which mandates it gave. Price: one wrong "no" stops everything of that agent, and the person has to give new mandates.
+- **"Yes" only closes the report.** It never allows an action. If something was added after the person looked, the report stays open.
+- **One report, one row for each action, and one notification an hour.** Otherwise an agent that repeats itself teaches the person to ignore it. We hear about a stolen
+  mandate at most once a minute at each company, so there is no exact number for it.
+- **The person never sees text of the agent.** A name that is not in `policy.json` becomes "unknown action". Otherwise the agent could write to the person through
+  the name of an action. The alerts of a company now name the actions, by the same rule.
+- **A failed report changes nothing.** The request is already decided. We did not block when the report fails, and did not save it to send later. Price: a report
+  can be lost, and the person does not know that it is missing.
+- **A mandate that is already revoked gives no report** about blocked requests, so an agent that keeps trying does not call the person again. The company still sees it in its alerts.
+- **An expired mandate gives no report,** because the expiry is checked before the signature of the agent.
+- **A request that was sent just before a "no"** can be reported a few seconds after it. If the agent does nothing else, the person does not see that last one.

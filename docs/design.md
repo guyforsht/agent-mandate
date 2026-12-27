@@ -222,6 +222,7 @@ The simple principle:
 | Separate rules for each company in `policy.json` | `main` |
 | Signing and checking in two programs: the broker cannot make a mandate or a yes | `main` |
 | Alerts for a company about signs of an attack on it | `main` |
+| Reports to the person about what their agent tried and was blocked | `main` |
 | The action list of a company, and a person who chooses from it, see section 3 | idea |
 | Different actions for each company in one mandate, and a less strict rule only for new mandates | `main` |
 | Rules that a company sends by itself, a guard for each company, passkeys, HTTPS | idea |
@@ -437,6 +438,11 @@ from the last day: a proof that was used again, a mandate that was used without 
 alerts come from the log, and they block nothing. A thief who has only the mandate cannot make the agent look guilty, because only requests
 that the agent signed count as its denials. A company sees only its own alerts, without the name of the person.
 
+**The person is told too.** The broker passes each allowed or denied request to the authority, which checks the signature of the agent again. The person sees
+one report for each agent: what was blocked and what was allowed, at all the companies. If they did not ask for it, one answer revokes every mandate of
+this agent. When the agent did not sign, the report says that someone used the mandate. The result comes from the broker, so a dishonest company can
+hide it.
+
 This is not a list of things that always worked. In attempt 3 an agent could ask the lab for a run with a wide mandate, and
 attempt 8 found nine more faults, such as a request that passed after a revoke. All of them were fixed, and the
 attacks were run again. The attacker and the fixes have the same author, so there may be faults that we did not think of.
@@ -452,6 +458,7 @@ attacks were run again. The attacker and the fixes have the same author, so ther
 | Revokes | SQLite of the authority | **Revoked mandates work again,** until they expire |
 | Proofs and approvals that were used in the last minute | SQLite of the broker. The authority has its own list for questions | A copied request can be sent again, for up to a minute |
 | Questions | SQLite of the authority | Waiting questions disappear, and nothing is sent |
+| Reports, and which mandates each agent has | SQLite of the authority | The person does not hear what was blocked, and a "no" to a later report misses mandates that were not used since |
 | Two audit logs | SQLite, and the output, of the broker and of the authority. The mandate id connects them | We do not know what happened |
 | Policy | `policy.json`, inside both images | The program does not start |
 

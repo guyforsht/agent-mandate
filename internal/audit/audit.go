@@ -68,6 +68,14 @@ func (l *Log) RevokeRequested(mandateID, person string) error {
 	return l.db.AddEvent(store.Event{Name: "revoke requested", MandateID: mandateID, Person: person})
 }
 
+// ReportClosed records that a person read a report about blocked requests and did nothing more. It is about an agent,
+// or about one mandate.
+func (l *Log) ReportClosed(mandateID, person, agent string) error {
+	mandateID, agent = short(mandateID), short(agent)
+	l.logger.Info("report closed", "mandate_id", mandateID, "person", person, "agent", agent)
+	return l.db.AddEvent(store.Event{Name: "report closed", MandateID: mandateID, Person: person, Agent: agent})
+}
+
 // Refused records a request to issue or revoke that was not accepted. The person is empty
 // if the secret was missing or wrong.
 func (l *Log) Refused(operation, person, reason string) error {

@@ -6,6 +6,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"os/exec"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -204,17 +205,25 @@ func TestAuthorityGivesNoAnswer(t *testing.T) {
 	})
 }
 
-// A stranger must not be able to make the broker call the authority again and again.
+// A stranger must not be able to make the broker call the authority again and again. With a real mandate the person
+// must hear about it, so that is one short report in a minute, and never a question or a check of a revoke.
 func TestAuthorityIsAskedOnlyAboutRealRequests(t *testing.T) {
 	b, _, _, _, token := newAskingBroker(t)
-	asked := 0
-	server := httptest.NewServer(http.HandlerFunc(func(http.ResponseWriter, *http.Request) { asked++ }))
+	var asked []string
+	server := httptest.NewServer(http.HandlerFunc(func(_ http.ResponseWriter, r *http.Request) { asked = append(asked, r.URL.Path) }))
 	defer server.Close()
 	b.authority, _ = link.NewClient(server.URL)
-	post(b, readPath, "Bearer nonsense", "")
-	stolen(b, readPath, token)
-	if asked != 0 {
-		t.Errorf("the authority was asked %d times", asked)
+	for range 20 {
+		post(b, readPath, "Bearer nonsense", "")
+	}
+	if len(asked) != 0 {
+		t.Errorf("without a real mandate the authority got %v", asked)
+	}
+	for range 20 {
+		stolen(b, readPath, token)
+	}
+	if !slices.Equal(asked, []string{link.AttemptsPath}) {
+		t.Errorf("the authority got %v, want one report", asked)
 	}
 }
 

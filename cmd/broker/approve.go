@@ -44,6 +44,7 @@ func (b *broker) askPerson(w http.ResponseWriter, r *http.Request, m mandate.Man
 	decision = b.logDecision(m.ID, signed.Company, signed.Action, decision)
 	if decision.Outcome != policy.NeedsApproval {
 		web.WriteError(w, http.StatusForbidden, decision.Reason)
+		b.report(m, signed, decision)
 		return
 	}
 	web.WriteJSON(w, http.StatusAccepted, waitingResponse{Status: "waiting for approval", Request: id})
