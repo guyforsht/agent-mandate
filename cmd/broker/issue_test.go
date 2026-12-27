@@ -1,6 +1,7 @@
 package main
 
 import (
+	"cmp"
 	"encoding/json"
 	"fmt"
 	"net/http/httptest"
@@ -13,16 +14,42 @@ import (
 	"agent-mandate/internal/policy"
 )
 
+// choices is what a person sends after they read the forms: each action with its meaning, and with the rule that the
+// company offers. An action that is not offered gets a guess.
+func choices(b *system, companies map[string][]string) mandate.Companies {
+	all := mandate.Companies{}
+	for company, actions := range companies {
+		all[company] = map[string]mandate.Grant{}
+		for _, action := range actions {
+			rule := mandate.Allow
+			if b.home.Policy.Rule(company, action) == policy.NeedsApproval {
+				rule = mandate.Ask
+			}
+			all[company][action] = mandate.Grant{Rule: rule, Meaning: cmp.Or(b.home.Forms.Meaning(company, action), "a guess")}
+		}
+	}
+	return all
+}
+
+func toJSON(value any) string {
+	text, err := json.Marshal(value)
+	if err != nil {
+		panic(err)
+	}
+	return string(text)
+}
+
 // issueBody builds a request. extra is added inside the JSON object, for bad cases.
-func issueBody(action string, lifetime time.Duration, extra string) string {
-	return fmt.Sprintf(`{"agent":"agent-1","agent_key":%q,"companies":{"company-a":[%q]},"expires_at":%q%s}`,
-		mandate.FormatAgentKey(agentPublic), action, time.Now().Add(lifetime).Format(time.RFC3339), extra)
+func issueBody(b *system, action string, lifetime time.Duration, extra string) string {
+	return fmt.Sprintf(`{"agent":"agent-1","agent_key":%q,"companies":%s,"expires_at":%q%s}`,
+		mandate.FormatAgentKey(agentPublic), toJSON(choices(b, map[string][]string{"company-a": {action}})),
+		time.Now().Add(lifetime).Format(time.RFC3339), extra)
 }
 
 func TestIssueThenVerify(t *testing.T) {
 	b := newTestBroker(t)
 
-	rec := post(b, "/mandates", "Bearer "+danaSecret, issueBody("read_claim", time.Hour, ""))
+	rec := post(b, "/mandates", "Bearer "+danaSecret, issueBody(b, "read_claim", time.Hour, ""))
 	if rec.Code != 201 {
 		t.Fatalf("status = %d, body = %s", rec.Code, rec.Body)
 	}
@@ -55,7 +82,10 @@ func TestIssueThenVerify(t *testing.T) {
 
 func TestIssueRejects(t *testing.T) {
 	const day = 24 * time.Hour
-	valid := issueBody("read_claim", time.Hour, "")
+	b := newTestBroker(t)
+	meaning := b.forms.Meaning("company-a", "read_claim")
+	grant := `{"read_claim":{"rule":"allow","meaning":"` + meaning + `"}}`
+	valid := issueBody(b, "read_claim", time.Hour, "")
 	dana := "Bearer " + danaSecret
 
 	tests := []struct {
@@ -66,16 +96,21 @@ func TestIssueRejects(t *testing.T) {
 		{"wrong secret", "Bearer wrong", valid, 401},
 		{"empty secret", "Bearer ", valid, 401},
 		{"secret without Bearer", danaSecret, valid, 401},
-		{"tries to choose the person", dana, issueBody("read_claim", time.Hour, `,"person":"yossi"`), 400},
-		{"unknown action", dana, issueBody("delete_all", time.Hour, ""), 400},
-		{"too long", dana, issueBody("read_claim", 31*day, ""), 400},
-		{"already expired", dana, issueBody("read_claim", -time.Hour, ""), 400},
+		{"tries to choose the person", dana, issueBody(b, "read_claim", time.Hour, `,"person":"yossi"`), 400},
+		{"unknown action", dana, issueBody(b, "delete_all", time.Hour, ""), 400},
+		{"too long", dana, issueBody(b, "read_claim", 31*day, ""), 400},
+		{"already expired", dana, issueBody(b, "read_claim", -time.Hour, ""), 400},
 		{"no agent key", dana, strings.Replace(valid, `"agent_key":"`+mandate.FormatAgentKey(agentPublic)+`",`, "", 1), 400},
 		{"bad agent key", dana, strings.Replace(valid, mandate.FormatAgentKey(agentPublic), "AAAA", 1), 400},
 		{"company that is not in the policy", dana, strings.Replace(valid, "company-a", "company-z", 1), 400},
-		{"no actions at a company", dana, strings.Replace(valid, `["read_claim"]`, `[]`, 1), 400},
-		{"chooses the rule", dana, strings.Replace(valid, `["read_claim"]`, `{"read_claim":"allow"}`, 1), 400},
-		{"one list of actions, as before", dana, strings.Replace(valid, `{"company-a":["read_claim"]}`, `["company-a"],"actions":["read_claim"]`, 1), 400},
+		{"no actions at a company", dana, strings.Replace(valid, grant, `{}`, 1), 400},
+		{"a list of actions, as before", dana, strings.Replace(valid, grant, `["read_claim"]`, 1), 400},
+		{"no meaning", dana, strings.Replace(valid, `,"meaning":"`+meaning+`"`, "", 1), 400},
+		{"the meaning of another action", dana, strings.Replace(valid, meaning, b.forms.Meaning("company-a", "cancel_policy"), 1), 400},
+		{"no rule", dana, strings.Replace(valid, `"rule":"allow",`, "", 1), 400},
+		{"unknown rule", dana, strings.Replace(valid, `"rule":"allow"`, `"rule":"deny"`, 1), 400},
+		{"something more in a choice", dana, strings.Replace(valid, `"rule":"allow"`, `"rule":"allow","limit":5`, 1), 400},
+		{"one list of actions, as before", dana, strings.Replace(valid, `{"company-a":`+grant+`}`, `["company-a"],"actions":["read_claim"]`, 1), 400},
 		{"empty object", dana, `{}`, 400},
 		{"not JSON", dana, `hello`, 400},
 	}
@@ -99,11 +134,11 @@ func TestIssueRejects(t *testing.T) {
 	}
 }
 
-// issueOverHTTP gives a mandate as a person does, so the broker adds the rules of the companies.
-func issueOverHTTP(t *testing.T, b *system, companies string) (rec *httptest.ResponseRecorder, token string) {
+// issueOverHTTP gives a mandate as a person does, with the rules that the companies offer.
+func issueOverHTTP(t *testing.T, b *system, companies map[string][]string) (rec *httptest.ResponseRecorder, token string) {
 	t.Helper()
 	rec = post(b, "/mandates", "Bearer "+danaSecret, fmt.Sprintf(`{"agent":"agent-1","agent_key":%q,"companies":%s,"expires_at":%q}`,
-		mandate.FormatAgentKey(agentPublic), companies, time.Now().Add(time.Hour).Format(time.RFC3339)))
+		mandate.FormatAgentKey(agentPublic), toJSON(choices(b, companies)), time.Now().Add(time.Hour).Format(time.RFC3339)))
 	var issued authority.Issued
 	if err := json.Unmarshal(rec.Body.Bytes(), &issued); err != nil {
 		t.Fatal(err)
@@ -116,7 +151,7 @@ func TestActionsOfEachCompany(t *testing.T) {
 	b := newTestBroker(t)
 	companyA, companyB := &fakeCompany{}, &fakeCompany{}
 	b.companies = map[string]string{"company-a": startCompany(t, companyA), "company-b": startCompany(t, companyB)}
-	_, token := issueOverHTTP(t, b, `{"company-a":["read_claim","cancel_policy"],"company-b":["read_claim"]}`)
+	_, token := issueOverHTTP(t, b, map[string][]string{"company-a": {"read_claim", "cancel_policy"}, "company-b": {"read_claim"}})
 
 	for path, want := range map[string]int{
 		"/companies/company-a/actions/cancel_policy": 200,
@@ -150,7 +185,7 @@ func TestRulesChangeAfterSigning(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			b, company, _, _, _ := newAskingBroker(t)
 			b.usePolicy(policy.Policy{"company-a": {"cancel_policy": tt.before}})
-			_, token := issueOverHTTP(t, b, `{"company-a":["cancel_policy"]}`)
+			_, token := issueOverHTTP(t, b, map[string][]string{"company-a": {"cancel_policy"}})
 			b.usePolicy(policy.Policy{"company-a": {"cancel_policy": tt.after}})
 
 			wantAnswer(t, post(b, cancelPath, "Bearer "+token, ""), tt.wantStatus, "")
@@ -164,7 +199,7 @@ func TestRulesChangeAfterSigning(t *testing.T) {
 	// A new mandate gets the new rule.
 	b, _, _, _, _ := newAskingBroker(t)
 	b.usePolicy(policy.Policy{"company-a": {"cancel_policy": allow}})
-	_, token := issueOverHTTP(t, b, `{"company-a":["cancel_policy"]}`)
+	_, token := issueOverHTTP(t, b, map[string][]string{"company-a": {"cancel_policy"}})
 	wantAnswer(t, post(b, cancelPath, "Bearer "+token, ""), 200, "")
 }
 
@@ -172,10 +207,10 @@ func TestRulesChangeAfterSigning(t *testing.T) {
 func TestIssueOnlyWhatTheCompanyOffers(t *testing.T) {
 	b := newTestBroker(t)
 	b.usePolicy(policy.Policy{"company-a": {"read_claim": policy.Allow, "cancel_policy": policy.Deny}})
-	for _, companies := range []string{
-		`{"company-a":["read_claim","cancel_policy"]}`,
-		`{"company-a":["read_claim","update_address"]}`,
-		`{"company-a":["read_claim"],"company-b":["read_claim"]}`,
+	for _, companies := range []map[string][]string{
+		{"company-a": {"read_claim", "cancel_policy"}},
+		{"company-a": {"read_claim", "update_address"}},
+		{"company-a": {"read_claim"}, "company-b": {"read_claim"}},
 	} {
 		rec, token := issueOverHTTP(t, b, companies)
 		wantAnswer(t, rec, 400, "does not offer")

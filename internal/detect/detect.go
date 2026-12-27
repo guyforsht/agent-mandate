@@ -38,7 +38,8 @@ const (
 )
 
 // kinds says what each reason in the log is a sign of. A reason that is not here is ignored. In
-// particular, a fault of the broker or a person who did not answer is never held against an agent.
+// particular, a fault of the broker or a person who did not answer is never held against an agent. The same is true for
+// mandate.Changed: the company changed its form, and the agent cannot know it.
 //
 // "mandate expired" is not here, because the expiry is checked before the signature of the agent, so
 // we do not know who sent it.

@@ -40,7 +40,7 @@ func sendApproval(b *system, token string) *httptest.ResponseRecorder {
 func yes(t *testing.T, b *system, mandateID string, key ed25519.PrivateKey, change func(*approval.Approval)) string {
 	t.Helper()
 	a := approval.Approval{ID: "r-1", MandateID: mandateID, Person: "dana", Company: "company-a",
-		Action: "cancel_policy", Claim: "in review", ExpiresAt: time.Now().Add(approval.MaxAge)}
+		Action: "cancel_policy", Claim: "in review", Meaning: b.forms.Meaning("company-a", "cancel_policy"), ExpiresAt: time.Now().Add(approval.MaxAge)}
 	if change != nil {
 		change(&a)
 	}
@@ -110,7 +110,7 @@ func TestApprovalWorksOnce(t *testing.T) {
 func TestRecheckExpired(t *testing.T) {
 	b, _, _, id, _ := newAskingBroker(t)
 	a := approval.Approval{ID: "r", MandateID: id, Person: "dana", Company: "company-a", Action: "cancel_policy",
-		Claim: "in review", ExpiresAt: time.Now()}
+		Meaning: b.forms.Meaning("company-a", "cancel_policy"), Claim: "in review", ExpiresAt: time.Now()}
 	if got, _ := b.recheck(t.Context(), a); got.Outcome != policy.Deny || got.Reason != "the approval expired" {
 		t.Errorf("got %+v", got)
 	}

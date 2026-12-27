@@ -1,0 +1,157 @@
+package main
+
+import (
+	"bufio"
+	"bytes"
+	"encoding/json"
+	"errors"
+	"net/http"
+	"net/http/httptest"
+	"os"
+	"path/filepath"
+	"reflect"
+	"strings"
+	"testing"
+	"time"
+
+	"agent-mandate/internal/terminal"
+)
+
+const offers = `{"company-a":{
+	"cancel_policy":{"says":"Cancel your policy","changes":"irreversible","you_lose":"Your cover","fields":[],"rule":"ask","meaning":"m-cancel"},
+	"read_claim":{"says":"See your claim","changes":"none","you_lose":"","fields":["number"],"rule":"allow","meaning":"m-read"}}}`
+
+type request struct {
+	Agent     string                      `json:"agent"`
+	AgentKey  string                      `json:"agent_key"`
+	Companies map[string]map[string]grant `json:"companies"`
+	ExpiresAt time.Time                   `json:"expires_at"`
+}
+
+// give runs the program with these answers. sent is nil if nothing was signed.
+func give(t *testing.T, forms, reply string, answers ...string) (got issued, screen string, sent *request, err error) {
+	t.Helper()
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Header.Get("Authorization") != "Bearer the-secret" {
+			w.WriteHeader(http.StatusUnauthorized)
+			return
+		}
+		if r.URL.Path == "/forms" {
+			w.Write([]byte(forms))
+			return
+		}
+		sent = &request{}
+		if err := json.NewDecoder(r.Body).Decode(sent); err != nil {
+			t.Error(err)
+		}
+		if reply == "" {
+			w.WriteHeader(http.StatusBadRequest)
+			w.Write([]byte(`{"error":"the forms changed"}`))
+			return
+		}
+		w.WriteHeader(http.StatusCreated)
+		w.Write([]byte(reply))
+	}))
+	defer server.Close()
+	out := &bytes.Buffer{}
+	g := giver{terminal.Client{Authority: server.URL, Secret: "the-secret", HTTP: server.Client()},
+		bufio.NewScanner(strings.NewReader(strings.Join(answers, "\n"))), out}
+	got, err = g.give("agent-1", "the-key")
+	return got, out.String(), sent, err
+}
+
+const signed = `{"id":"m-1","mandate":"a.b.c"}`
+
+func TestGive(t *testing.T) {
+	got, screen, sent, err := give(t, offers, signed, "ask", "alone", "2", "yes")
+	if err != nil || got != (issued{"m-1", "a.b.c"}) {
+		t.Fatalf("got %+v, %v", got, err)
+	}
+	want := map[string]map[string]grant{"company-a": {"cancel_policy": {"ask", "m-cancel"}, "read_claim": {"allow", "m-read"}}}
+	if !reflect.DeepEqual(sent.Companies, want) || sent.Agent != "agent-1" || sent.AgentKey != "the-key" {
+		t.Errorf("sent %+v, want %+v", sent, want)
+	}
+	if left := time.Until(sent.ExpiresAt); left > 2*time.Hour || left < 2*time.Hour-time.Minute {
+		t.Errorf("it lives %v, want 2 hours", left)
+	}
+	for _, text := range []string{
+		"  | Cancel your policy\n", "you lose:\n  | Your cover\n", "CANNOT be undone", "The agent fills in: number",
+		"cancel_policy at company-a: you are asked every time", "read_claim at company-a: ALONE",
+	} {
+		if !strings.Contains(screen, text) {
+			t.Errorf("%q is not on the screen:\n%s", text, screen)
+		}
+	}
+	if strings.Contains(screen, "the-secret") || strings.Contains(screen, "a.b.c") {
+		t.Error("a secret is on the screen")
+	}
+}
+
+func TestChoices(t *testing.T) {
+	for name, tt := range map[string]struct {
+		answers []string
+		want    map[string]grant
+	}{
+		"stricter than the company":                     {[]string{"no", "ask", "1", "yes"}, map[string]grant{"read_claim": {"ask", "m-read"}}},
+		"alone is not an answer where the company asks": {[]string{"alone", "no", "ask", "1", "yes"}, map[string]grant{"read_claim": {"ask", "m-read"}}},
+		"only whole words":                              {[]string{"", "y", "a", "ask me", " ASK ", "no", "1", "yes"}, map[string]grant{"cancel_policy": {"ask", "m-cancel"}}},
+		"only a real number of hours":                   {[]string{"ask", "no", "0", "-1", "721", "two", "", "720", "yes"}, map[string]grant{"cancel_policy": {"ask", "m-cancel"}}},
+	} {
+		t.Run(name, func(t *testing.T) {
+			_, screen, sent, err := give(t, offers, signed, tt.answers...)
+			if err != nil || sent == nil || !reflect.DeepEqual(sent.Companies["company-a"], tt.want) {
+				t.Errorf("sent %+v, %v, want %+v\n%s", sent, err, tt.want, screen)
+			}
+		})
+	}
+}
+
+func TestNothingIsSigned(t *testing.T) {
+	for name, answers := range map[string][]string{
+		"nothing chosen":              {"no", "no"},
+		"no at the end":               {"ask", "alone", "1", "no"},
+		"stops at the first question": {},
+		"stops before the hours":      {"ask", "alone"},
+		"stops before the last yes":   {"ask", "alone", "1"},
+		"enter is not a yes":          {"ask", "alone", "1", "", ""},
+	} {
+		if _, _, sent, err := give(t, offers, signed, answers...); !errors.Is(err, errNothing) || sent != nil {
+			t.Errorf("%s: sent %+v, error = %v", name, sent, err)
+		}
+	}
+}
+
+func TestBadAnswersOfTheAuthority(t *testing.T) {
+	if _, _, sent, err := give(t, `{"error":1`, signed); err == nil || sent != nil {
+		t.Errorf("broken forms: %v", err)
+	}
+	if _, _, _, err := give(t, offers, "", "ask", "no", "1", "yes"); err == nil || !strings.Contains(err.Error(), "the forms changed") {
+		t.Errorf("refused: %v", err)
+	}
+	if _, _, _, err := give(t, offers, `{"id":"m-1"}`, "ask", "no", "1", "yes"); err == nil {
+		t.Error("an answer without a mandate was accepted")
+	}
+	// A rule that we do not know is not an "allow".
+	odd := strings.Replace(offers, `"rule":"allow"`, `"rule":"maybe"`, 1)
+	if _, screen, _, _ := give(t, odd, signed, "no", "alone"); strings.Contains(screen, "Type alone") {
+		t.Errorf("offers more than the company said:\n%s", screen)
+	}
+}
+
+func TestSave(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "mandate.json")
+	if before, err := save(path, issued{"m-1", "a"}); err != nil || before != "" {
+		t.Fatalf("got %q, %v", before, err)
+	}
+	if err := os.Chmod(path, 0o644); err != nil { // as if a shell made it
+		t.Fatal(err)
+	}
+	if before, err := save(path, issued{"m-2", "b"}); err != nil || before != "m-1" {
+		t.Errorf("got %q, %v, want m-1", before, err)
+	}
+	data, _ := os.ReadFile(path)
+	info, _ := os.Stat(path)
+	if string(data) != `{"id":"m-2","mandate":"b"}`+"\n" || info.Mode().Perm() != 0o600 {
+		t.Errorf("got %s with mode %v", data, info.Mode())
+	}
+}

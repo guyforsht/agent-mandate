@@ -110,6 +110,9 @@ func (b *broker) recheck(ctx context.Context, a approval.Approval) (policy.Decis
 	if b.policy.Rule(a.Company, a.Action) == policy.Deny { // also when it is no longer in the policy
 		return no("denied by the policy")
 	}
+	if a.Meaning != b.forms.Meaning(a.Company, a.Action) { // an approval always has one
+		return no(mandate.Changed)
+	}
 	content, err := b.forms.Check(a.Company, a.Action, []byte(a.Details))
 	if err != nil {
 		return no(err.Error())

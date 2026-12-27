@@ -53,7 +53,7 @@ func (a *Authority) handleQuestion(w http.ResponseWriter, r *http.Request) {
 	}
 	m, decision := mandate.Check(mandate.Request{
 		Request: proof.Request{Method: q.Method, URI: q.URI, Body: q.Body, Mandate: q.Mandate},
-		Proof:   q.Proof, Company: company, Action: action,
+		Proof:   q.Proof, Company: company, Action: action, Meaning: a.Forms.Meaning(company, action),
 	}, publicHalf(a.Key), a.DB)
 	if !decision.Allowed {
 		a.deny(w, m.ID, company, action, decision.Reason)
@@ -76,7 +76,7 @@ func (a *Authority) handleQuestion(w http.ResponseWriter, r *http.Request) {
 	now := time.Now()
 	question := store.Approval{
 		MandateID: m.ID, Person: m.Person, Agent: m.Agent, Company: company, Action: action,
-		Details: content, Claim: claim, ExpiresAt: now.Add(approvalTime),
+		Details: content, Claim: claim, Meaning: a.Forms.Meaning(company, action), ExpiresAt: now.Add(approvalTime),
 	}
 	if m.ExpiresAt.Before(question.ExpiresAt) {
 		question.ExpiresAt = m.ExpiresAt // the mandate must still be valid when the person answers

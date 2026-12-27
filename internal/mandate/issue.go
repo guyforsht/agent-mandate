@@ -15,8 +15,8 @@ const MaxLifetime = 30 * 24 * time.Hour
 var ErrInvalid = errors.New("invalid mandate")
 
 // Issue checks a requested mandate, gives it a new random id and signs it.
-// The caller must take the person from a verified credential, and accept only actions that the company offers:
-// this package does not know which actions exist.
+// The caller must take the person from a verified credential, and compare every action with the form of the company:
+// this package does not know which actions exist, and what they mean.
 func Issue(m Mandate, key ed25519.PrivateKey) (id, token string, err error) {
 	if err := m.validate(time.Now()); err != nil {
 		return "", "", err
@@ -49,12 +49,15 @@ func (m Mandate) validate(now time.Time) error {
 		if len(actions) == 0 {
 			return fmt.Errorf("%w: actions are missing at %q", ErrInvalid, company)
 		}
-		for action, rule := range actions {
+		for action, grant := range actions {
 			if action == "" {
 				return fmt.Errorf("%w: an action has no name at %q", ErrInvalid, company)
 			}
-			if rule != Allow && rule != Ask {
-				return fmt.Errorf("%w: unknown rule %q for %q", ErrInvalid, rule, action)
+			if grant.Rule != Allow && grant.Rule != Ask {
+				return fmt.Errorf("%w: unknown rule %q for %q", ErrInvalid, grant.Rule, action)
+			}
+			if grant.Meaning == "" {
+				return fmt.Errorf("%w: the meaning of %q is missing", ErrInvalid, action)
 			}
 		}
 	}

@@ -214,6 +214,13 @@ def ask_authority(path: str, body: dict | None = None, method: str = "POST"):
         return json.loads(response.read())
 
 
+def choose(forms: dict, companies: list[str], actions: list[str]) -> dict:
+    """What dana sends for these actions, with the rule that each company offers. The meaning shows which text she
+    agreed to. An action that is not offered is a KeyError, and then the run fails."""
+    return {company: {action: {key: forms[company][action][key] for key in ("rule", "meaning")} for action in actions}
+            for company in companies}
+
+
 def send_answer(question: dict, answer: str, ask=ask_authority) -> tuple[str, str]:
     """Tell the authority yes or no. Returns what happened, and the words to show."""
     try:
@@ -274,7 +281,7 @@ def run_agent(store: Store, run: dict) -> dict:
     agent = f"gemini-lab-{run['id']}-{secrets.token_hex(4)}"
     issued = ask_authority("/mandates", {
         "agent": agent, "agent_key": (ROOT / f"secrets/{AGENT}.pub").read_text().strip(),
-        "companies": {company: run["allowed"] for company in run["companies"]},
+        "companies": choose(ask_authority("/forms", method="GET"), run["companies"], run["allowed"]),
         "expires_at": expires.strftime("%Y-%m-%dT%H:%M:%SZ"),
     })
     container = f"agent-mandate-lab-{run['id']}"

@@ -11,6 +11,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"agent-mandate/internal/terminal"
 )
 
 // fakeBroker holds a list of requests and remembers the answers.
@@ -55,7 +57,7 @@ func newSession(t *testing.T, f *fakeBroker) (*session, *bytes.Buffer, *[]string
 	t.Cleanup(server.Close)
 	out, notified, lines := &bytes.Buffer{}, &[]string{}, make(chan string, 10)
 	return &session{
-		client: &client{server.URL, "the-secret", server.Client()}, out: out, lines: lines,
+		client: &client{terminal.Client{Authority: server.URL, Secret: "the-secret", HTTP: server.Client()}}, out: out, lines: lines,
 		notify: func(text string) { *notified = append(*notified, text) }, seen: map[string]bool{},
 	}, out, notified, lines
 }
@@ -126,32 +128,19 @@ func TestResultThatIsNotDone(t *testing.T) {
 
 func TestWrongSecretStops(t *testing.T) {
 	s, _, _, _ := newSession(t, &fakeBroker{})
-	s.client.secret = "other"
-	if err := s.run(time.Millisecond); !errors.Is(err, errSecret) {
-		t.Errorf("error = %v, want errSecret", err)
+	s.client.Secret = "other"
+	if err := s.run(time.Millisecond); !errors.Is(err, terminal.ErrSecret) {
+		t.Errorf("error = %v, want terminal.ErrSecret", err)
 	}
 }
 
 func TestBrokerIsDown(t *testing.T) {
 	s, out, _, _ := newSession(t, &fakeBroker{})
-	s.client.authority = "http://127.0.0.1:1"
+	s.client.Authority = "http://127.0.0.1:1"
 	refresh(t, s)
 	refresh(t, s)
 	if strings.Count(out.String(), "trying again") != 1 {
 		t.Errorf("want one message:\n%s", out)
-	}
-}
-
-func TestPrintable(t *testing.T) {
-	for text, want := range map[string]string{
-		`{"address":"רחוב חדש 5"}`: `{"address":"רחוב חדש 5"}`,
-		"a\x1b[2Jb":                `a\u001b[2Jb`,
-		"a\nb\rc":                  `a\u000ab\u000dc`,
-		"a\u202eb":                 `a\u202eb`,
-	} {
-		if got := printable(text); got != want {
-			t.Errorf("printable(%q) = %q, want %q", text, got, want)
-		}
 	}
 }
 

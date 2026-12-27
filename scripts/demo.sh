@@ -55,30 +55,49 @@ for address in "$broker" "$authority"; do
 done
 
 step "Create a signing key, a secret for dana and keys for two agents, and start the authority, the broker and two companies"
-go build -o "$work" ./scripts/genkey ./scripts/addperson ./scripts/addagent ./scripts/addcompany ./cmd/agentsign
+go build -o "$work" ./scripts/genkey ./scripts/addperson ./scripts/addagent ./scripts/addcompany ./scripts/give ./cmd/agentsign
 (cd "$work" && ./genkey && ./addperson dana && ./addagent agent-1 && ./addagent thief && ./addcompany company-a && ./addcompany company-b) >/dev/null
 secret=$(cat "$work/secrets/dana.secret")
 agent_key="$work/secrets/agent-1.key"
 start --build
 echo "   ready"
 
-# give COMPANIES: dana gives the agent a new mandate. COMPANIES is JSON: the actions at each company.
+# take ISSUED: the agent uses this mandate from now on.
+take() {
+  id=$(jq -er .id <<<"$1") || fail "no mandate: $1"
+  mandate=$(jq -er .mandate <<<"$1")
+  echo "$1" >"$work/mandate.json"
+  echo "   mandate $id"
+}
+
+# give COMPANIES: dana gives the agent a new mandate. COMPANIES is JSON: the actions at each company, with the rules that
+# the companies offer. The meaning of each action comes from the forms.
 give() {
-  local expires issued
+  local expires issued forms companies
+  forms=$(curl -s "$authority/forms" -H "Authorization: Bearer $secret")
+  companies=$(jq -c --argjson chosen "$1" '. as $forms | $chosen | with_entries(.key as $c |
+    .value |= (map({key: ., value: ($forms[$c][.] | {rule, meaning})}) | from_entries))' <<<"$forms")
   expires=$(date -u -v+1H +%Y-%m-%dT%H:%M:%SZ 2>/dev/null || date -u -d '+1 hour' +%Y-%m-%dT%H:%M:%SZ)
   issued=$(curl -s "$authority/mandates" -H "Authorization: Bearer $secret" -d '{
     "agent": "agent-1",
     "agent_key": "'"$(cat "$work/secrets/agent-1.pub")"'",
-    "companies": '"$1"',
+    "companies": '"$companies"',
     "expires_at": "'"$expires"'"}')
-  id=$(jq -er .id <<<"$issued") || fail "no mandate: $issued"
-  mandate=$(jq -er .mandate <<<"$issued")
-  echo "$issued" >"$work/mandate.json"
-  echo "   mandate $id"
+  take "$issued"
 }
 
-step "Dana gives the agent a mandate for one hour: only read_claim, at both companies"
-give '{"company-a": ["read_claim"], "company-b": ["read_claim"]}'
+# choose ANSWER...: dana answers the questions of the program scripts/give. It asks about cancel_policy, read_claim and
+# update_address at company-a and then at company-b, then the number of hours, and a last yes.
+choose() {
+  (cd "$work" && printf '%s\n' "$@" | AUTHORITY_PEOPLE_URL="$authority" ./give dana agent-1) >"$work/screen" ||
+    fail "the program did not sign: $(cat "$work/screen")"
+  sed -n '/^===/,/^Everything/s/^/   /p' "$work/screen"
+  take "$(cat "$work/secrets/mandate.json")"
+}
+
+step "Dana reads what the companies offer, and chooses for one hour: only read_claim, at both companies"
+choose no alone no no alone no 1 yes
+grep -q "CANNOT be undone" "$work/screen" || fail "dana was not told what cannot be undone"
 
 step "Only the authority can sign: the broker has the public key, and not the signing key"
 files() { docker run --rm --network none --volumes-from "$(compose ps -q "$1"):ro" busybox ls /keys | tr '\n' ' '; }
@@ -156,6 +175,22 @@ approve() {
   echo "   approve -> ${answer//$'\n'/}"
   [[ $answer == *"$2" && $answer == *"$3"* ]] || fail "expected $2 with \"$3\""
 }
+
+step "Dana can be stricter than company-a: with this mandate she is asked also about reading"
+choose no ask no no no no 1 yes
+ask company-a read_claim 202 "waiting for approval"
+request=$(curl -s "$authority/approvals" -H "Authorization: Bearer $secret" | jq -er '.[0].id') || fail "dana was not asked"
+answer=$(curl -s -X POST "$authority/approvals/$request/refuse" -H "Authorization: Bearer $secret")
+echo "   dana -> $answer"
+[[ $answer == *refused* ]] || fail "dana could not refuse"
+
+step "But not less strict: a mandate that lets the agent cancel alone is refused"
+answer=$(curl -s "$authority/forms" -H "Authorization: Bearer $secret" | jq --arg key "$(cat "$work/secrets/agent-1.pub")" \
+  '{agent: "agent-1", agent_key: $key, expires_at: (now + 3600 | todate),
+    companies: {"company-a": {cancel_policy: {rule: "allow", meaning: .["company-a"].cancel_policy.meaning}}}}' |
+  curl -s "$authority/mandates" -H "Authorization: Bearer $secret" -d @-)
+echo "   $answer"
+[[ $answer == *"asks the person every time"* ]] || fail "expected a refusal"
 
 step "Dana gives a wider mandate: cancelling too, but only at company-a. It still waits for her approval"
 give '{"company-a": ["read_claim", "cancel_policy"], "company-b": ["read_claim"]}'

@@ -165,3 +165,41 @@ func TestProjectForms(t *testing.T) {
 		}
 	}
 }
+
+// A person agreed to what they read. So every change in it must be seen, and a change that they are protected from
+// anyway must not stop their mandate.
+func TestMeaning(t *testing.T) {
+	action := func() Action {
+		return Action{Says: "Cancel it", Changes: "reversible", YouLose: "Your cover", Rule: "ask", Fields: map[string]Field{"when": {Type: "text"}}}
+	}
+	of := func(a Action) string {
+		return Forms{"a": {Version: 1, Actions: map[string]Action{"cancel": a}}}.Meaning("a", "cancel")
+	}
+	before := of(action())
+	if len(before) != 43 || of(action()) != before {
+		t.Fatalf("got %q", before)
+	}
+	for name, change := range map[string]func(*Action){
+		"says":              func(a *Action) { a.Says = "Cancel it now" },
+		"changes":           func(a *Action) { a.Changes = "irreversible" },
+		"you lose":          func(a *Action) { a.YouLose = "" },
+		"text moved":        func(a *Action) { a.Says, a.YouLose = "Cancel itYour cover", "" },
+		"another field":     func(a *Action) { a.Fields["why"] = Field{Type: "text"} },
+		"no fields":         func(a *Action) { a.Fields = map[string]Field{} },
+		"name of a field":   func(a *Action) { a.Fields = map[string]Field{"where": {Type: "text"}} },
+		"type of the field": func(a *Action) { a.Fields["when"] = Field{Type: "money"} },
+	} {
+		a := action()
+		if change(&a); of(a) == before {
+			t.Errorf("%s: the change is not seen", name)
+		}
+	}
+	stricter := action()
+	stricter.Rule = "deny"
+	if of(stricter) != before {
+		t.Error("a change of the rule stops old mandates. The stricter rule wins without it")
+	}
+	if (Forms{}).Meaning("a", "cancel") != "" || (Forms{"a": {}}).Meaning("a", "cancel") != "" {
+		t.Error("something unknown has a meaning")
+	}
+}

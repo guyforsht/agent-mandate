@@ -24,11 +24,13 @@ type Request struct {
 	Proof         string // the signature
 	Company       string
 	Action        string
+	// Meaning comes from our copy of the form, and never from the agent. If it is empty, the answer is no.
+	Meaning string
 }
 
 // Check runs every check on one request, in order: the mandate is real and not expired, the
 // agent that it names signed this request, it was not revoked, and it allows this action at this
-// company.
+// company, with the meaning that the person agreed to.
 // The returned mandate is empty if the token could not be trusted, and holds only the id if
 // it expired.
 func Check(r Request, key ed25519.PublicKey, memory Memory) (Mandate, Decision) {
@@ -53,7 +55,7 @@ func Check(r Request, key ed25519.PublicKey, memory Memory) (Mandate, Decision) 
 		return m, Decision{Reason: "mandate revoked"}
 	}
 
-	return m, m.decide(r.Company, r.Action)
+	return m, m.decide(r.Company, r.Action, r.Meaning)
 }
 
 // checkProof makes sure that the agent named in the mandate sent this request, now, for the first
