@@ -1,12 +1,9 @@
 package main
 
 import (
-	"bytes"
 	"context"
-	"encoding/json"
 	"errors"
 	"fmt"
-	"io"
 	"log"
 	"net/http"
 	"time"
@@ -14,13 +11,12 @@ import (
 	"agent-mandate/internal/mandate"
 	"agent-mandate/internal/policy"
 	"agent-mandate/internal/store"
+	"agent-mandate/internal/web"
 )
 
 const (
 	// approvalTime is how long a person has to answer. No answer means no.
 	approvalTime = time.Hour
-	// maxDetails is short enough for a person to read all of it before they answer.
-	maxDetails = 1000
 )
 
 // waitingResponse is what the agent gets instead of an answer from the company.
@@ -45,7 +41,7 @@ type approvalResponse struct {
 func (b *broker) askPerson(w http.ResponseWriter, r *http.Request, m mandate.Mandate, company, action, details string) {
 	deny := func(reason string) {
 		b.logDecision(m.ID, company, action, policy.Decision{Reason: reason})
-		writeJSON(w, http.StatusForbidden, errorResponse{reason})
+		web.WriteError(w, http.StatusForbidden, reason)
 	}
 
 	now := time.Now()
@@ -77,39 +73,10 @@ func (b *broker) askPerson(w http.ResponseWriter, r *http.Request, m mandate.Man
 	// approving it needs a log line of its own.
 	d := b.logDecision(m.ID, company, action, policy.Decision{Outcome: policy.NeedsApproval, Reason: "waiting for the person, request " + id})
 	if d.Outcome != policy.NeedsApproval {
-		writeJSON(w, http.StatusForbidden, errorResponse{d.Reason})
+		web.WriteError(w, http.StatusForbidden, d.Reason)
 		return
 	}
-	writeJSON(w, http.StatusAccepted, waitingResponse{Status: "waiting for approval", Request: id})
-}
-
-// cleanDetails writes the details again in one standard form. The person sees this text and the
-// company receives this text, so nothing can be hidden from the person, such as a name that
-// appears twice with two values. An empty body stays empty.
-func cleanDetails(body []byte) (string, error) {
-	if len(bytes.TrimSpace(body)) == 0 {
-		return "", nil
-	}
-	decoder := json.NewDecoder(bytes.NewReader(body))
-	decoder.UseNumber() // keep long numbers exactly
-	var value any
-	if err := decoder.Decode(&value); err != nil {
-		return "", errors.New("the details are not valid JSON")
-	}
-	if _, err := decoder.Token(); err != io.EOF {
-		return "", errors.New("the details are not valid JSON")
-	}
-	var clean bytes.Buffer
-	encoder := json.NewEncoder(&clean)
-	encoder.SetEscapeHTML(false) // easier to read, and this text is never put in a web page
-	if err := encoder.Encode(value); err != nil {
-		return "", errors.New("the details are not valid JSON")
-	}
-	text := string(bytes.TrimSpace(clean.Bytes()))
-	if len(text) > maxDetails {
-		return "", errors.New("the details are too long to approve")
-	}
-	return text, nil
+	web.WriteJSON(w, http.StatusAccepted, waitingResponse{Status: "waiting for approval", Request: id})
 }
 
 // handleWaiting answers GET /approvals: the requests that wait for this person.
@@ -122,14 +89,14 @@ func (b *broker) handleWaiting(w http.ResponseWriter, r *http.Request) {
 	found, err := b.db.Waiting(name, time.Now())
 	if err != nil {
 		log.Printf("list approvals: %v", err)
-		writeJSON(w, http.StatusInternalServerError, errorResponse{"could not read the requests"})
+		web.WriteError(w, http.StatusInternalServerError, "could not read the requests")
 		return
 	}
 	list := []approvalResponse{} // not nil, so that an empty list is [] in JSON
 	for _, a := range found {
 		list = append(list, approvalResponse{a.ID, a.Agent, a.Company, a.Action, a.Details, a.Claim, a.ExpiresAt})
 	}
-	writeJSON(w, http.StatusOK, list)
+	web.WriteJSON(w, http.StatusOK, list)
 }
 
 // handleRefuse answers POST /approvals/{id}/refuse.
@@ -139,7 +106,7 @@ func (b *broker) handleRefuse(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	b.logDecision(a.MandateID, a.Company, a.Action, policy.Decision{Reason: "refused by the person, request " + a.ID})
-	writeJSON(w, http.StatusOK, map[string]string{"status": "refused"})
+	web.WriteJSON(w, http.StatusOK, map[string]string{"status": "refused"})
 }
 
 // handleApprove answers POST /approvals/{id}/approve. The broker sends the request that it
@@ -156,7 +123,7 @@ func (b *broker) handleApprove(w http.ResponseWriter, r *http.Request) {
 	claim := b.readClaim(ctx, a.Person, a.Company) // slow, so it comes before the other checks
 	decision := b.logDecision(a.MandateID, a.Company, a.Action, b.recheck(a, claim, time.Now()))
 	if decision.Outcome != policy.Allow {
-		writeJSON(w, http.StatusForbidden, errorResponse{decision.Reason})
+		web.WriteError(w, http.StatusForbidden, decision.Reason)
 		return
 	}
 
@@ -191,7 +158,7 @@ func (b *broker) answer(w http.ResponseWriter, r *http.Request, yes bool) (store
 	}
 	if err != nil {
 		log.Printf("%s: %v", operation, err)
-		writeJSON(w, http.StatusInternalServerError, errorResponse{"could not save the answer"})
+		web.WriteError(w, http.StatusInternalServerError, "could not save the answer")
 		return store.Approval{}, false
 	}
 	return a, true

@@ -10,8 +10,10 @@ import (
 	"time"
 
 	"agent-mandate/internal/audit"
+	"agent-mandate/internal/details"
 	"agent-mandate/internal/mandate"
 	"agent-mandate/internal/policy"
+	"agent-mandate/internal/web"
 )
 
 const (
@@ -257,8 +259,8 @@ func TestAskIsRefused(t *testing.T) {
 		{"unknown company", elsewhere, "/companies/company-x/actions/cancel_policy", "", 403, "unknown company"},
 		{"not JSON", token, addressPath, "hello", 400, "not valid JSON"},
 		{"text after the JSON", token, addressPath, `{"address":"a"} {"address":"b"}`, 400, "not valid JSON"},
-		{"too long to read", token, addressPath, `{"address":"` + strings.Repeat("a", maxDetails) + `"}`, 400, "too long to approve"},
-		{"too large", token, addressPath, strings.Repeat("a", maxBodySize+1), 400, "cannot read the request body"},
+		{"too long to read", token, addressPath, `{"address":"` + strings.Repeat("a", details.Max) + `"}`, 400, "too long to approve"},
+		{"too large", token, addressPath, strings.Repeat("a", web.MaxBodySize+1), 400, "cannot read the request body"},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -286,22 +288,6 @@ func TestAgentCannotFloodThePerson(t *testing.T) {
 	wantAnswer(t, post(b, addressPath, "Bearer "+token, `{"address":"5"}`), 403, "too many requests are waiting")
 	if got := len(waitingFor(t, b, danaSecret)); got != 5 {
 		t.Errorf("%d requests wait, want 5", got)
-	}
-}
-
-// Whatever the agent writes, dana sees exactly what the company will receive.
-func TestCleanDetails(t *testing.T) {
-	for body, want := range map[string]string{
-		"":                                       "",
-		" \n ":                                   "",
-		`{}`:                                     `{}`,
-		`{"address":"good","address":"b"}`:       `{"address":"b"}`,
-		`{"address":"\u05d7\u05d9\u05e4\u05d4"}`: `{"address":"חיפה"}`,
-		`{"n":12345678901234567890}`:             `{"n":12345678901234567890}`,
-	} {
-		if got, err := cleanDetails([]byte(body)); err != nil || got != want {
-			t.Errorf("cleanDetails(%s) = %s, %v, want %s", body, got, err, want)
-		}
 	}
 }
 
