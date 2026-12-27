@@ -24,6 +24,9 @@ const factsTimeout = 3 * time.Second
 // The company is not trusted. Its text is only compared with the known words, and never passed on.
 // A company can still lie with a known word.
 func (b *broker) readClaim(ctx context.Context, person, company string) string {
+	if !b.forms.HasClaims(company) {
+		return approval.ClaimNone
+	}
 	ctx, cancel := context.WithTimeout(ctx, factsTimeout)
 	defer cancel()
 	target := b.companies[company] + "/customers/" + url.PathEscape(person) + "/facts"

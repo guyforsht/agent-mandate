@@ -15,6 +15,7 @@ import (
 
 	"agent-mandate/internal/audit"
 	"agent-mandate/internal/authority"
+	"agent-mandate/internal/form"
 	"agent-mandate/internal/link"
 	"agent-mandate/internal/person"
 	"agent-mandate/internal/policy"
@@ -72,10 +73,18 @@ func newTestBroker(t *testing.T) *system {
 		t.Fatalf("Load: %v", err)
 	}
 
+	forms, err := form.Load("../../companies")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, company := range []string{"company-c", "company-x"} { // more companies that offer the same
+		forms[company] = forms["company-a"]
+	}
+
 	db, homeDB := newTestStore(t), newTestStore(t)
 	s := &system{
-		broker: &broker{publicKey: publicKey, db: db, audit: audit.New(io.Discard, db), policy: allowAll},
-		home:   &authority.Authority{Key: privateKey, People: people, DB: homeDB, Audit: audit.New(io.Discard, homeDB), Policy: allowAll},
+		broker: &broker{publicKey: publicKey, db: db, audit: audit.New(io.Discard, db), forms: forms, policy: allowAll},
+		home:   &authority.Authority{Key: privateKey, People: people, DB: homeDB, Audit: audit.New(io.Discard, homeDB), Forms: forms, Policy: allowAll},
 	}
 	s.brokerServer = httptest.NewServer(s.routes())
 	t.Cleanup(s.brokerServer.Close)

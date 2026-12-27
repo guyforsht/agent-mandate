@@ -1,7 +1,7 @@
 // Command broker is the HTTP service that sits between agents and companies.
 // It checks every request against the mandate and the rules of the company, and logs every decision. It
 // cannot sign a mandate or an approval: only the authority can, see cmd/authority.
-// Run it from the project folder, because it reads policy.json and the keys folder.
+// Run it from the project folder, because it reads the companies and the keys folder.
 package main
 
 import (
@@ -11,9 +11,9 @@ import (
 	"os"
 
 	"agent-mandate/internal/audit"
+	"agent-mandate/internal/form"
 	"agent-mandate/internal/keyfile"
 	"agent-mandate/internal/link"
-	"agent-mandate/internal/policy"
 	"agent-mandate/internal/store"
 	"agent-mandate/internal/web"
 )
@@ -21,7 +21,7 @@ import (
 const (
 	keyPath     = "keys/signing.pub"    // created by scripts/genkey. It can check, and not sign
 	readersPath = "keys/companies.json" // created by scripts/addcompany
-	policyPath  = "policy.json"         // the rules of each company
+	formsPath   = "companies"           // the form of each company
 	dbPath      = "data/broker.db"      // created when the broker starts for the first time
 )
 
@@ -49,7 +49,7 @@ func main() {
 	if err != nil {
 		log.Fatal(err)
 	}
-	rules, err := policy.Load(policyPath)
+	forms, err := form.Load(formsPath)
 	if err != nil {
 		log.Fatal(err)
 	}
@@ -68,7 +68,8 @@ func main() {
 		db:        db,
 		audit:     audit.New(os.Stdout, db),
 		companies: companies,
-		policy:    rules,
+		forms:     forms,
+		policy:    forms.Policy(),
 	}
 
 	// 127.0.0.1 means only this computer can connect. In a container LISTEN is ":8080".

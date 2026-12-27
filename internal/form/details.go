@@ -1,6 +1,4 @@
-// Package details knows which details each action needs. The broker and the authority both use it, so the
-// person sees the same text that the company receives.
-package details
+package form
 
 import (
 	"bytes"
@@ -10,40 +8,48 @@ import (
 	"strings"
 )
 
-// Max is short enough for a person to read all of it before they answer.
-const Max = 1000
+// MaxDetails is short enough for a person to read all of it before they answer.
+const MaxDetails = 1000
 
-// Check accepts only the details that this action needs, and returns them in one standard
-// form. Otherwise an agent could hide a second request inside an allowed one, and a company that is
-// less strict than ours might carry it out.
-func Check(action string, body []byte) (string, error) {
+// Check accepts only the details that this action needs at this company, and returns them in one standard form.
+// Otherwise an agent could hide a second request inside an allowed one, and a company that is less strict than
+// ours might carry it out. The broker and the authority both use it, so the person sees the same text that the
+// company receives.
+func (f Forms) Check(company, action string, body []byte) (string, error) {
+	a, known := f[company].Actions[action]
+	if !known {
+		return "", errors.New("we do not know the details of this action")
+	}
 	text, err := clean(body)
 	if err != nil {
 		return "", err
 	}
-	var fields map[string]any
+	var details map[string]any
 	if text != "" {
-		if err := json.Unmarshal([]byte(text), &fields); err != nil || fields == nil {
+		if err := json.Unmarshal([]byte(text), &details); err != nil || details == nil {
 			return "", errors.New("the details must be a JSON object")
 		}
 	}
 
-	switch action {
-	case "read_claim", "cancel_policy":
-		if len(fields) != 0 {
+	if len(a.Fields) == 0 {
+		if len(details) != 0 {
 			return "", errors.New("this action has no details")
 		}
 		return "", nil
-	case "update_address":
-		// The name must match exactly: a company may treat "Address" as the same field.
-		address, ok := fields["address"].(string)
-		if !ok || strings.TrimSpace(address) == "" || len(fields) != 1 {
-			return "", errors.New(`the details must be {"address": "the new address"}`)
-		}
-		return text, nil
-	default:
-		return "", errors.New("we do not know the details of this action")
 	}
+	// Always the same words, because the search for attacks looks for them in the log, see internal/detect.
+	wrong := errors.New("the details are not the fields of this action")
+	if len(details) != len(a.Fields) {
+		return "", wrong
+	}
+	for name := range a.Fields {
+		// The name must match exactly: a company may treat "Address" as the same field.
+		value, ok := details[name].(string)
+		if !ok || strings.TrimSpace(value) == "" {
+			return "", wrong
+		}
+	}
+	return text, nil
 }
 
 // clean writes the details again in one standard form. The person sees this text and the
@@ -69,7 +75,7 @@ func clean(body []byte) (string, error) {
 		return "", errors.New("the details are not valid JSON")
 	}
 	text := string(bytes.TrimSpace(clean.Bytes()))
-	if len(text) > Max {
+	if len(text) > MaxDetails {
 		return "", errors.New("the details are too long to approve")
 	}
 	return text, nil

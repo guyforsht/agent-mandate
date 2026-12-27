@@ -9,8 +9,8 @@ import (
 	"strings"
 	"testing"
 
-	"agent-mandate/internal/details"
 	"agent-mandate/internal/detect"
+	"agent-mandate/internal/form"
 	"agent-mandate/internal/person"
 	"agent-mandate/internal/policy"
 	"agent-mandate/internal/web"
@@ -117,10 +117,10 @@ func TestAlertManyDenials(t *testing.T) {
 				b.policy = policy.Policy{"company-a": {"cancel_policy": policy.Allow}}
 			}},
 		{name: "extra details", path: readPath, body: `{"policy":"cancelled"}`, reason: "this action has no details"},
-		{name: "wrong address", path: addressPath, body: `{"ADDRESS":"x"}`, reason: "the details must be {"},
+		{name: "wrong address", path: addressPath, body: `{"ADDRESS":"x"}`, reason: "the details are not the fields of this action"},
 		{name: "no object", path: addressPath, body: `[]`, reason: "the details must be a JSON object"},
 		{name: "no JSON", path: addressPath, body: `{`, reason: "the details are not valid JSON"},
-		{name: "too long", path: addressPath, body: `{"address":"` + strings.Repeat("x", details.Max) + `"}`, reason: "too long"},
+		{name: "too long", path: addressPath, body: `{"address":"` + strings.Repeat("x", form.MaxDetails) + `"}`, reason: "too long"},
 		{name: "asks again after a no", path: cancelPath, reason: "the person refused",
 			prepare: func(b *system, _, token string) {
 				var asked waitingResponse
