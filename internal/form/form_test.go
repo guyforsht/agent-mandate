@@ -259,10 +259,14 @@ func TestProjectForms(t *testing.T) {
 		t.Fatal(err)
 	}
 	rules := policy.Rules{"read_claim": policy.Allow, "update_address": policy.NeedsApproval, "cancel_policy": policy.NeedsApproval}
-	if want := (policy.Policy{"company-a": rules, "company-b": rules}); !reflect.DeepEqual(forms.Policy(), want) {
+	phone := policy.Rules{"read_bill": policy.Allow, "pay_bill": policy.Allow, "change_plan": policy.NeedsApproval, "cancel_line": policy.NeedsApproval}
+	if want := (policy.Policy{"company-a": rules, "company-b": rules, "company-c": phone}); !reflect.DeepEqual(forms.Policy(), want) {
 		t.Errorf("got %v, want %v", forms.Policy(), want)
 	}
-	for company := range forms {
+	if _, field, _ := forms.MoneyField("company-c", "pay_bill"); field.Max != 50000 || field.Currency != "ILS" {
+		t.Errorf("pay_bill has %+v", field)
+	}
+	for _, company := range []string{"company-a", "company-b"} {
 		if !forms.HasClaims(company) {
 			t.Errorf("%s: the person would not hear about an open claim", company)
 		}
