@@ -6,6 +6,8 @@ import (
 	"errors"
 	"fmt"
 	"time"
+
+	"agent-mandate/internal/money"
 )
 
 // MaxWaiting is how many requests of one mandate can wait at the same time, so that an agent
@@ -43,15 +45,20 @@ CREATE TABLE IF NOT EXISTS approvals (
 	status     TEXT NOT NULL,
 	expires_at INTEGER NOT NULL,
 	claim      TEXT NOT NULL DEFAULT 'not checked',
-	meaning    TEXT NOT NULL DEFAULT ''
+	meaning    TEXT NOT NULL DEFAULT '',
+	paid       TEXT NOT NULL DEFAULT '',
+	total      INTEGER NOT NULL DEFAULT 0
 )`
 
-const approvalColumns = `id, mandate_id, person, agent, company, action, details, claim, meaning, expires_at`
+const approvalColumns = `id, mandate_id, person, agent, company, action, details, claim, meaning, paid, total, expires_at`
 
-// addNewColumns updates a database that was made before approvals had a claim or a meaning. A request with no
-// meaning can no longer be approved.
+// addNewColumns updates a database that was made before approvals had a claim, a meaning or a total. A request with no
+// meaning can no longer be approved, and neither can a payment with no total.
 func addNewColumns(db *sql.DB) error {
-	for _, column := range []struct{ name, start string }{{"claim", "'not checked'"}, {"meaning", "''"}} {
+	for _, column := range []struct{ name, start string }{
+		{"claim", "TEXT NOT NULL DEFAULT 'not checked'"}, {"meaning", "TEXT NOT NULL DEFAULT ''"},
+		{"paid", "TEXT NOT NULL DEFAULT ''"}, {"total", "INTEGER NOT NULL DEFAULT 0"},
+	} {
 		var exists bool
 		if err := db.QueryRow(`SELECT EXISTS (SELECT 1 FROM pragma_table_info('approvals') WHERE name = ?)`, column.name).Scan(&exists); err != nil {
 			return err
@@ -59,7 +66,7 @@ func addNewColumns(db *sql.DB) error {
 		if exists {
 			continue
 		}
-		if _, err := db.Exec(`ALTER TABLE approvals ADD COLUMN ` + column.name + ` TEXT NOT NULL DEFAULT ` + column.start); err != nil {
+		if _, err := db.Exec(`ALTER TABLE approvals ADD COLUMN ` + column.name + ` ` + column.start); err != nil {
 			return err
 		}
 	}
@@ -73,6 +80,8 @@ type Approval struct {
 	ID, MandateID, Person, Agent    string
 	Company, Action, Details, Claim string
 	Meaning                         string
+	Paid                            string       // what was paid before, according to the broker. Empty if there is no money
+	Total                           money.Amount // the most that the mandate allows for all the payments together
 	ExpiresAt                       time.Time
 }
 
@@ -130,8 +139,8 @@ func (s *Store) AskApproval(a Approval, now time.Time) (string, error) {
 	}
 
 	id = rand.Text()
-	if _, err := tx.Exec(`INSERT INTO approvals (`+approvalColumns+`, status) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-		id, a.MandateID, a.Person, a.Agent, a.Company, a.Action, a.Details, a.Claim, a.Meaning, a.ExpiresAt.Unix(), waiting); err != nil {
+	if _, err := tx.Exec(`INSERT INTO approvals (`+approvalColumns+`, status) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+		id, a.MandateID, a.Person, a.Agent, a.Company, a.Action, a.Details, a.Claim, a.Meaning, a.Paid, int64(a.Total), a.ExpiresAt.Unix(), waiting); err != nil {
 		return "", fmt.Errorf("save approval: %w", err)
 	}
 	if err := tx.Commit(); err != nil {
@@ -186,7 +195,7 @@ func (s *Store) approvals(query string, values ...any) ([]Approval, error) {
 	for rows.Next() {
 		var a Approval
 		var expires int64
-		if err := rows.Scan(&a.ID, &a.MandateID, &a.Person, &a.Agent, &a.Company, &a.Action, &a.Details, &a.Claim, &a.Meaning, &expires); err != nil {
+		if err := rows.Scan(&a.ID, &a.MandateID, &a.Person, &a.Agent, &a.Company, &a.Action, &a.Details, &a.Claim, &a.Meaning, &a.Paid, &a.Total, &expires); err != nil {
 			return nil, fmt.Errorf("read approvals: %w", err)
 		}
 		a.ExpiresAt = time.Unix(expires, 0).UTC()

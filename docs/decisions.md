@@ -353,7 +353,22 @@ date, and a mandate has two limits for a payment: `alone`, and `most` after a ye
 - **`max` is not in the fingerprint,** and the values of a choice and the days are. A lower max wins by itself, and a higher one does not matter, because the mandate has its own.
   For a choice and a date the mandate has no limit of its own yet, so a longer list must be a new agreement.
 - **A date is compared in UTC** at the broker and at the authority. Price: in the first hours after midnight in Israel, yesterday is still accepted and the last day is not yet.
-- **The limit is for each payment and nothing counts them.** The program that gives a mandate says so before the last yes. A total needs a count that two requests at the same moment cannot
-  pass together, so it is a separate step.
+- **The limit is for each payment and nothing counts them.** A total needs a count that two requests at the same moment cannot
+  pass together, so it is a separate step, see below.
 - **The phone company is another program, `cmd/phone`,** and not more code in the insurance one. Price: some lines appear twice. The Gemini agent and the lab do not know it, so that
   new runs can be compared with old ones.
+
+## A total for all the payments of a mandate
+
+With a limit for one payment, an agent that may pay 100 alone could pay 99 ten times. Now a mandate also has two totals: for what the agent pays alone, and for everything.
+
+- **Two totals and not one.** With only a total of 1,000, those ten payments still pass and nobody is asked. Price: the person answers four questions about money.
+- **What the person approves does not use up the part alone.** They already saw it. Price: the agent can reach both, so the number to look at is the whole total.
+- **The total is for the life of the mandate,** which is at most 30 days, and not for a month. Price: a person who wants a new month gives a new mandate.
+- **The broker counts, and not the authority.** The broker sees every payment, and the authority sees only the ones that the person is asked about. Price: the authority cannot check the number that
+  the person sees, so the screen says that it is according to the broker. The total that was signed is in the approval, and the broker checks it again after the yes.
+- **Count first, send after.** A crash in between leaves less money for the agent, and never more. The other order could pay without counting.
+- **Only a clear no gives the money back.** A 4xx status means that the company did not do it. After a 5xx or no answer nobody knows, so it stays counted. Price: after a fault the agent
+  may have less than the person meant, and needs a new mandate.
+- **For each action at each company, and not for all of them together.** Companies can have different currencies, and later each one may have its own broker. Price: there is no "up to 1,000 everywhere".
+- **`mandate.4` and `approval.3`,** because an older broker would not count. Price: old mandates stop working.

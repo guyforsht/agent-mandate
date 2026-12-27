@@ -49,8 +49,12 @@ func givePay(b *system, action string, rule mandate.Rule, limit *mandate.Limit) 
 	return rec.Code, issued.Mandate, rec.Body.String()
 }
 
+func limits(alone, aloneTotal, most, mostTotal money.Amount) *mandate.Limit {
+	return &mandate.Limit{Alone: alone, AloneTotal: aloneTotal, Most: most, MostTotal: mostTotal}
+}
+
 func TestPayments(t *testing.T) {
-	alone, asked := &mandate.Limit{Alone: 10000, Most: 40000}, &mandate.Limit{Most: 40000}
+	alone, asked := limits(10000, 90000, 40000, 90000), limits(0, 0, 40000, 90000)
 	for _, tt := range []struct {
 		name   string
 		rule   mandate.Rule
@@ -94,7 +98,7 @@ func TestPayments(t *testing.T) {
 
 func TestApprovePayment(t *testing.T) {
 	b, company, _ := newPayingBroker(t)
-	_, token, _ := givePay(b, "pay_bill", mandate.Allow, &mandate.Limit{Alone: 10000, Most: 40000})
+	_, token, _ := givePay(b, "pay_bill", mandate.Allow, limits(10000, 90000, 40000, 90000))
 	id := ask(t, b, token, payPath, `{"amount":"250.00"}`)
 	if got := waitingFor(t, b, danaSecret)[0]; got.Amount != "250.00 ILS" {
 		t.Errorf("dana sees %q", got.Amount)
@@ -108,7 +112,7 @@ func TestApprovePayment(t *testing.T) {
 // The company lowers its limit. This stops a payment that dana already approved, and needs no new mandate for smaller ones.
 func TestCompanyLowersItsLimit(t *testing.T) {
 	b, company, _ := newPayingBroker(t)
-	_, token, _ := givePay(b, "pay_bill", mandate.Allow, &mandate.Limit{Alone: 10000, Most: 40000})
+	_, token, _ := givePay(b, "pay_bill", mandate.Allow, limits(10000, 90000, 40000, 90000))
 	id := ask(t, b, token, payPath, `{"amount":"250.00"}`)
 	b.useForms(payForms(5000))
 	wantAnswer(t, post(b, "/approvals/"+id+"/approve", "Bearer "+danaSecret, ""), 403, "outside the limits")
@@ -128,9 +132,10 @@ func TestIssueLimits(t *testing.T) {
 		why          string
 	}{
 		{"a payment without a limit", "pay_bill", mandate.Allow, nil, "needs a limit"},
-		{"a limit without a payment", "read_bill", mandate.Allow, &mandate.Limit{Alone: 1, Most: 1}, "needs a limit"},
-		{"more than the company accepts", "pay_bill", mandate.Ask, &mandate.Limit{Most: 50001}, "at most 500.00 ILS"},
-		{"alone more than with a yes", "pay_bill", mandate.Allow, &mandate.Limit{Alone: 200, Most: 100}, "do not make sense"},
+		{"a limit without a payment", "read_bill", mandate.Allow, limits(1, 1, 1, 1), "needs a limit"},
+		{"more than the company accepts", "pay_bill", mandate.Ask, limits(0, 0, 50001, 90000), "at most 500.00 ILS"},
+		{"alone more than with a yes", "pay_bill", mandate.Allow, limits(200, 300, 100, 300), "do not make sense"},
+		{"no totals", "pay_bill", mandate.Allow, limits(100, 0, 200, 300), "totals"},
 	} {
 		status, token, text := givePay(b, tt.action, tt.rule, tt.limit)
 		if status != 400 || token != "" || !strings.Contains(text, tt.why) {
@@ -142,25 +147,13 @@ func TestIssueLimits(t *testing.T) {
 // A dishonest broker says that a payment needs approval, although dana does not allow so much at all.
 func TestAuthorityChecksTheAmountAgain(t *testing.T) {
 	b, _, _ := newPayingBroker(t)
-	_, token, _ := givePay(b, "pay_bill", mandate.Allow, &mandate.Limit{Alone: 10000, Most: 40000})
+	_, token, _ := givePay(b, "pay_bill", mandate.Allow, limits(10000, 90000, 40000, 90000))
 	req := newAgentRequest(payPath, "Bearer "+token, `{"amount":"450.00"}`)
 	signed := b.signedRequest(req, []byte(`{"amount":"450.00"}`), token, "company-c", "pay_bill")
-	if _, err := b.authority.Ask(signed.Request, signed.Proof, "no claims"); err == nil || err.Error() != mandate.OverLimit {
+	if _, err := b.authority.Ask(signed.Request, signed.Proof, "no claims", "0.00"); err == nil || err.Error() != mandate.OverLimit {
 		t.Errorf("got %v, want %q", err, mandate.OverLimit)
 	}
 	if len(waitingFor(t, b, danaSecret)) != 0 {
 		t.Error("dana was asked")
-	}
-}
-
-// Known gap: nothing counts the payments together, so many small ones pass. The next step is a total.
-func TestManySmallPaymentsPass(t *testing.T) {
-	b, company, _ := newPayingBroker(t)
-	_, token, _ := givePay(b, "pay_bill", mandate.Allow, &mandate.Limit{Alone: 10000, Most: 40000})
-	for range 10 {
-		wantAnswer(t, post(b, payPath, "Bearer "+token, `{"amount":"99.00"}`), 200, "")
-	}
-	if len(company.paths) != 10 {
-		t.Errorf("the company got %d payments", len(company.paths))
 	}
 }

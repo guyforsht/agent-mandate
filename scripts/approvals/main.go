@@ -38,6 +38,8 @@ type request struct {
 	Changes   string    `json:"changes"`
 	YouLose   string    `json:"you_lose"`
 	Amount    string    `json:"amount"` // with the currency. Empty if this is not a payment
+	Paid      string    `json:"paid"`   // what was paid with this mandate before, according to the broker
+	Total     string    `json:"total"`
 	ExpiresAt time.Time `json:"expires_at"`
 }
 
@@ -300,7 +302,7 @@ func (s *session) show(r request) {
 	}
 	amount := ""
 	if r.Amount != "" {
-		amount = "AMOUNT:  " + terminal.Printable(r.Amount) + "\n"
+		amount = "AMOUNT:  " + terminal.Printable(r.Amount) + "\n" + describePaid(r)
 	}
 	fmt.Fprintf(s.out, "\n--- An agent asks for your approval ---\n"+
 		"Agent:   %s\nCompany: %s\nAction:  %s\n%sClaim:   %s\nUntil:   %s\n%s"+
@@ -309,6 +311,15 @@ func (s *session) show(r request) {
 		"Type yes to approve or no to refuse: ",
 		terminal.Printable(r.Agent), terminal.Printable(r.Company), terminal.Printable(r.Action), amount, describeClaim(r.Claim),
 		r.ExpiresAt.Local().Format("15:04"), terminal.Describe(r.Says, r.Changes, r.YouLose), terminal.Quote(details))
+}
+
+// describePaid tells how much was already paid. The authority sends "unknown" if the broker did not give an amount.
+func describePaid(r request) string {
+	paid := terminal.Printable(r.Paid) + ", according to the broker"
+	if r.Paid == "" || r.Paid == "unknown" {
+		paid = "WARNING: the broker did not say"
+	}
+	return fmt.Sprintf("Before:  %s\nLimit:   %s for all the payments of this mandate together\n", paid, terminal.Printable(r.Total))
 }
 
 // describeClaim explains the status of the claim. Anything but a known status is a warning.

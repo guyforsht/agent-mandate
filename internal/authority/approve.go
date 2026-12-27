@@ -38,6 +38,8 @@ type Waiting struct {
 	Changes   string    `json:"changes"`
 	YouLose   string    `json:"you_lose"`
 	Amount    string    `json:"amount"` // with the currency, from our copy of the form. Empty if there is no money
+	Paid      string    `json:"paid"`   // what was paid with this mandate before, according to the broker, or "unknown"
+	Total     string    `json:"total"`  // the most that this mandate allows for all the payments together
 	ExpiresAt time.Time `json:"expires_at"`
 }
 
@@ -57,16 +59,17 @@ func (a *Authority) handleWaiting(w http.ResponseWriter, r *http.Request) {
 	list := []Waiting{} // not nil, so that an empty list is [] in JSON
 	for _, q := range found {
 		var action form.Action
-		amount := ""
+		amount, total := "", ""
 		if a.sameMeaning(q) {
 			action = a.Forms[q.Company].Actions[q.Action]
 			if units := a.Forms.Amount(q.Company, q.Action, []byte(q.Details)); units != nil {
 				_, field, _ := a.Forms.MoneyField(q.Company, q.Action)
 				amount = units.String() + " " + field.Currency
+				total = q.Total.String() + " " + field.Currency
 			}
 		}
 		list = append(list, Waiting{q.ID, q.Agent, q.Company, q.Action, q.Details, q.Claim,
-			action.Says, action.Changes, action.YouLose, amount, q.ExpiresAt})
+			action.Says, action.Changes, action.YouLose, amount, q.Paid, total, q.ExpiresAt})
 	}
 	web.WriteJSON(w, http.StatusOK, list)
 }
@@ -110,7 +113,7 @@ func (a *Authority) handleApprove(w http.ResponseWriter, r *http.Request) {
 	}
 	signed, err := approval.Sign(approval.Approval{
 		ID: q.ID, MandateID: q.MandateID, Person: q.Person, Company: q.Company, Action: q.Action,
-		Details: q.Details, Claim: q.Claim, Meaning: q.Meaning, ExpiresAt: expires,
+		Details: q.Details, Claim: q.Claim, Meaning: q.Meaning, Total: q.Total, ExpiresAt: expires,
 	}, a.Key)
 	if err != nil {
 		log.Printf("%v", err)

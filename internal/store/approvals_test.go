@@ -24,7 +24,7 @@ func openTestStore(t *testing.T) *Store {
 
 func request(details string) Approval {
 	return Approval{MandateID: "m-1", Person: "dana", Agent: "agent-1", Company: "company-a",
-		Action: "update_address", Details: details, ExpiresAt: now.Add(time.Hour)}
+		Action: "update_address", Details: details, Paid: "80.00", Total: 40000, ExpiresAt: now.Add(time.Hour)}
 }
 
 func mustAsk(t *testing.T, s *Store, a Approval) string {
@@ -155,7 +155,7 @@ func TestExpireWaiting(t *testing.T) {
 	}
 }
 
-// A database from before approvals had a claim and a meaning still opens, and says that nothing was checked.
+// A database from before approvals had a claim, a meaning and a total still opens, and says that nothing was checked.
 func TestOldDatabase(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "broker.db")
 	db, err := sql.Open("sqlite", path)
@@ -176,7 +176,7 @@ func TestOldDatabase(t *testing.T) {
 			t.Fatal(err)
 		}
 		list, err := s.Waiting("dana", now)
-		if err != nil || len(list) != 1 || list[0].Claim != "not checked" || list[0].Meaning != "" {
+		if err != nil || len(list) != 1 || list[0].Claim != "not checked" || list[0].Meaning != "" || list[0].Paid != "" || list[0].Total != 0 {
 			t.Errorf("Waiting = %+v, %v", list, err)
 		}
 		s.Close()

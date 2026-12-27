@@ -78,8 +78,8 @@ action, mandates that were already given stop working for this action, and the a
 
 ### Pay a bill, with a limit
 
-`company-c` is a phone company. No real money moves: a payment only changes a number in memory. Run `scripts/give` again, and answer `alone` for `pay_bill`. It asks for two amounts: how much the
-agent can pay alone, and how much after your yes. Type `100` and `300`. Then:
+`company-c` is a phone company. No real money moves: a payment only changes a number in memory. Run `scripts/give` again, and answer `alone` for `pay_bill`. It asks for four
+amounts: how much the agent can pay alone each time and in total, and how much with your yes, each time and in total. Type `100`, `150`, `300` and `400`. Then:
 
 ```bash
 path=/companies/company-c/actions/pay_bill
@@ -89,8 +89,8 @@ curl -s -X POST localhost:8080$path -d "$details" \
   -H "Authorization: Bearer $(jq -r .mandate secrets/mandate.json)" -H "Agent-Proof: $proof"
 ```
 
-`80.00` is paid at once, `250.00` waits for dana, and `300.01` is denied. An amount is a text with two digits after the dot. **The limit is for each payment,** so
-the agent can pay 100 many times. Revoke the mandate when you do not need it.
+`80.00` is paid at once. Send it again, and it waits for dana: together it is more than 150. `300.01` is denied. An amount is a text with two digits after the dot.
+The totals are for this mandate. A new mandate starts from zero, so revoke the old one.
 
 ### See what your agent tried
 

@@ -12,7 +12,7 @@ import (
 
 // tokenType is in the header of every mandate, so that no other text that we sign can be used as a
 // mandate. The number changes when an old mandate must stop working.
-const tokenType = "mandate.3"
+const tokenType = "mandate.4"
 
 // issuer is in every mandate. The name is from the time when the broker signed them.
 const issuer = "agent-mandate-broker"
@@ -45,10 +45,13 @@ type Grant struct {
 	Limit *Limit `json:"limit,omitempty"`
 }
 
-// Limit is how much one request may cost. It does not count requests: ten payments that are under the limit all pass.
+// Limit is how much the agent may pay. Alone and Most are for one payment. The totals are for all the payments with this
+// mandate together, for this action at this company. Without them, an agent could pay a small amount many times.
 type Limit struct {
-	Alone money.Amount `json:"alone,omitempty"` // up to this the person is not asked. Zero means that they always are
-	Most  money.Amount `json:"most"`            // more than this is denied, also if the person would say yes
+	Alone      money.Amount `json:"alone,omitempty"`       // up to this the person is not asked. Zero means that they always are
+	AloneTotal money.Amount `json:"alone_total,omitempty"` // the same, for everything that the person was not asked about
+	Most       money.Amount `json:"most"`                  // more than this is denied, also if the person would say yes
+	MostTotal  money.Amount `json:"most_total"`            // the same, for everything together
 }
 
 // Companies holds what the person agreed to for each action at each company.

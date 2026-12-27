@@ -14,7 +14,7 @@ import (
 
 func example() Approval {
 	return Approval{ID: "r-1", MandateID: "m-1", Person: "dana", Company: "company-a", Action: "update_address",
-		Details: `{"address":"5 New Street"}`, Claim: "in review", Meaning: "m", ExpiresAt: time.Now().Add(MaxAge).Truncate(time.Second)}
+		Details: `{"address":"5 New Street"}`, Claim: "in review", Meaning: "m", Total: 100000, ExpiresAt: time.Now().Add(MaxAge).Truncate(time.Second)}
 }
 
 func TestSignAndVerify(t *testing.T) {

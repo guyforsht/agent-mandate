@@ -64,6 +64,7 @@ var kinds = map[string]Kind{
 	"the details are outside the limits of this action": ManyDenials,
 	mandate.NoAmount:                                    ManyDenials,
 	mandate.OverLimit:                                   ManyDenials,
+	mandate.OverTotal:                                   ManyDenials,
 	store.ErrRefused.Error():                            ManyDenials,
 	store.ErrTooManyWaiting.Error():                     ManyDenials,
 }
