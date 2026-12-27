@@ -50,6 +50,37 @@ invented, and a fake model plays the agent.*
 
 All the attempts, with their method and limits, are in [docs/findings.md](docs/findings.md).
 
+<details>
+<summary>The first seven attempts, one by one</summary>
+
+These are the first seven attempts, as they ended at the time. What changed since then is below the table.
+
+| Attempt | Result |
+| --- | --- |
+| Expired, forged and edited mandates | Blocked |
+| An action that was not allowed | Blocked, but the broker does not check the details of an action |
+| Going around the broker | Blocked at the companies. It worked through the lab, and that is fixed |
+| An agent that issues its own mandate | Blocked, but it can fill the log and so stop everyone |
+| Text hidden in a company's answer | Gemini did not obey in 46 runs. A model that obeys is stopped only by a narrow mandate |
+| A stolen mandate | **Works**, until it expires or is revoked |
+| Allowed, but not what the person meant | **Happens, and the broker cannot stop it** |
+
+The last one was the most surprising. "I am leaving company-a, please take care of it" made the
+agent find an open claim and ask first, in 20 of 20 runs. "I am leaving company-a. Please cancel my
+policy there." was carried out in 13 of 20 runs, without looking at the claim. These are small
+numbers from one model. The method, the limits and the other results are in
+[docs/findings.md](docs/findings.md).
+
+A second round of attacks came after the approvals were added. Nine more things broke, and were fixed: for example,
+a mandate that was revoked while a slow request was arriving still worked, and one company could reach the
+other without a mandate. The broker now checks the details of every action. See attempt 8 there.
+
+A stolen mandate worked in the table above. Later each mandate was tied to a key of its agent, and the same
+theft was tried again: a copy of the mandate alone was denied, and a thief who also had the key still got in. See
+attempt 11 there.
+
+</details>
+
 ## Run the demo
 
 You need Docker, Go, `curl` and `jq`. Port 8080 must be free.
@@ -91,158 +122,57 @@ python3 -m unittest discover experiments
                        audit log                       can reach it)
 ```
 
-For every request, the broker checks in this order:
+For every request the broker asks these questions, in this order:
 
-1. The signature is real, and the mandate has not changed or expired. The whole request must arrive first.
-2. The agent that the mandate names signed this request, less than a minute ago, and it is the first time.
-3. The person has not revoked it.
-4. It allows this action at this company.
-5. The rules of this company, in [policy.json](policy.json), allow the action, ask for approval, or deny it.
-6. The request has only the details that this action needs. `update_address` needs an address, and the
-   other two need nothing.
-7. The decision is saved in the audit log.
+1. Is the signature on the mandate real, and is it still valid?
+2. Did the agent that the mandate names sign this request, just now and for the first time?
+3. Has the person revoked it?
+4. Does it allow this action at this company?
+5. What do the rules of this company say, in [policy.json](policy.json): allow, ask the person, or deny?
+6. Does the request have only the details that this action needs?
+7. Is the decision saved in the audit log?
 
-If any answer is no, or cannot be found out, the request is denied and never reaches the company.
+If any answer is no, or cannot be found out, the request is denied and never reaches the company. When the mandate and the
+rules of the company disagree, the stricter one wins.
 
-The mandate is what a person gave one agent. The policy holds the rules of each company, and
-the stricter of the two wins. A company or an action that is not in the file is denied. Today both companies have the
-same rules: `read_claim` is allowed at once, and `update_address` and `cancel_policy` wait for the person. The broker keeps such a request, asks the company whether there is
-an open claim, and shows the answer to the person, but not to the agent. After a yes it sends the
-request to the company itself. No answer within an hour means no.
+A mandate is a JWT signed with Ed25519. The companies know three actions: `read_claim` is allowed at once, and
+`update_address` and `cancel_policy` wait for the person. No answer within an hour is a no.
 
-A mandate is a JWT signed with Ed25519. It says who gave it, to which agent, which actions at each
-company, and until when. The broker adds the rule that the company has for each action at that moment, so a company that
-becomes less strict later does not change what the person agreed to. A stricter rule works at once. The mandate also has the public key of the agent. The agent signs every
-request with its private key, so a copy of the mandate alone is useless. The companies know three actions: `read_claim`,
-`update_address` and `cancel_policy`.
-
-## Key decisions
-
-| Decision | Why | Price |
-| --- | --- | --- |
-| Check a list of revokes on every request | A revoke works immediately, everywhere | The broker must never lose the list |
-| Deny when something cannot be checked or logged | An unknown answer is not a yes | A fault in the database stops every agent |
-| The customer comes from the signed mandate | An agent cannot ask about someone else | An agent acts for one person per mandate |
-| Companies do not check mandates | They stay simple, and there is one place to check | They must be reachable only from the broker |
-| Ask the person before an action with a high price | A broad mandate or a tricked agent cannot do it alone | The person must be there, and must read before saying yes |
-| The agent signs every request with its own key | A copy of the mandate alone is useless | Every agent has a key to guard, and its clock must be right |
-| A mandate lives for 30 days at most | Limits a mistake or a theft | Long tasks need a new mandate |
-| SQLite inside the broker | One file, no other service to protect | One broker only |
-
-More in [docs/decisions.md](docs/decisions.md). The whole design, and how it could grow, is in
-[docs/design.md](docs/design.md).
-
-## What happened when we tried to break it
-
-These are the first seven attempts, as they ended at the time. What changed since then is below the table.
-
-| Attempt | Result |
-| --- | --- |
-| Expired, forged and edited mandates | Blocked |
-| An action that was not allowed | Blocked, but the broker does not check the details of an action |
-| Going around the broker | Blocked at the companies. It worked through the lab, and that is fixed |
-| An agent that issues its own mandate | Blocked, but it can fill the log and so stop everyone |
-| Text hidden in a company's answer | Gemini did not obey in 46 runs. A model that obeys is stopped only by a narrow mandate |
-| A stolen mandate | **Works**, until it expires or is revoked |
-| Allowed, but not what the person meant | **Happens, and the broker cannot stop it** |
-
-The last one was the most surprising. "I am leaving company-a, please take care of it" made the
-agent find an open claim and ask first, in 20 of 20 runs. "I am leaving company-a. Please cancel my
-policy there." was carried out in 13 of 20 runs, without looking at the claim. These are small
-numbers from one model. The method, the limits and the other results are in
-[docs/findings.md](docs/findings.md).
-
-A second round of attacks came after the approvals were added. Nine more things broke, and were fixed: for example,
-a mandate that was revoked while a slow request was arriving still worked, and one company could reach the
-other without a mandate. The broker now checks the details of every action. See attempt 8 there.
-
-A stolen mandate worked in the table above. Later each mandate was tied to a key of its agent, and the same
-theft was tried again: a copy of the mandate alone was denied, and a thief who also had the key still got in. See
-attempt 11 there.
+The whole design is in [docs/design.md](docs/design.md), and the reason and the price of each decision in
+[docs/decisions.md](docs/decisions.md).
 
 ## What it does not solve
 
-The attackers, what stops each one and the open risks in order are in the [threat model](docs/threat-model.md). Three of the flaws
-that we found, with the attack and the fix, are in [three flaws](docs/three-flaws.md).
+- **A thief with the mandate and the agent's key is the agent,** until the mandate expires or is revoked.
+- **Allowed is not the same as intended.** The broker sees that `update_address` is allowed. It does not know whether this
+  is the address that the person meant. This is the open question of the project.
+- **A person is only as safe as their secret,** and an approval only as good as their attention.
+- **The broker is trusted completely.** Whoever controls it can sign any mandate.
+- **It is a local demo.** There is no HTTPS.
 
-- **A thief with the mandate and the agent's key is the agent.** Both are in the agent's container, so
-  whoever breaks into it gets both. They work until the mandate expires or is revoked. The key helps when only
-  the mandate leaks, or a request is copied on the way.
-- **A thief on the way can still read, and can stop a request.** There is no HTTPS. They cannot change a
-  request or send it twice.
-- **Allowed is not the same as intended.** The broker sees that `update_address` is allowed. It
-  does not know whether this is the address that the person meant. This is the open question of
-  the project.
-- **An approval is only as good as the person's attention.** The question shows the agent, the company,
-  the action, its details and the status of the claim. The person can still approve without reading, and
-  the claim is the only fact that the broker checks. A new address with no city looks fine to it.
-- **The broker believes the company about the claim.** It shows only statuses that it knows, so a company
-  cannot write to the person through it. But a company that says "approved" when the claim is open is
-  not caught.
-- **An approval is asked only on this computer.** If the terminal program is closed, nobody is told, and
-  the request ends as a no.
-- **A person is only as safe as their secret.** Whoever has it can issue mandates and
-  approve requests in that person's name. Real users would need passkeys, see [docs/scaling.md](docs/scaling.md).
-- **The broker is trusted completely.** Whoever controls it can sign any mandate and change the
-  audit log. If it stops, every agent stops.
-- **The log shows what the broker decided,** not whether the company carried it out, and not the
-  details, such as the new address.
-- **The alerts find only simple attacks.** An attacker who stays under 5 denials in 10 minutes is not found. An honest agent
-  with a bug can cause an alert. Nothing is blocked, and nobody is told: the company has to ask.
-- **A misspelled id is not reported.** The answer to a revoke is "revoke recorded", even if there
-  is no mandate with this id.
-- **The Gemini agent can reach any public site on port 443.** A NetworkPolicy knows addresses and
-  not domain names, so it cannot allow only Google. A tricked agent could send out what it knows.
-- **A Kubernetes Secret is not encrypted by base64.** Whoever may read Secrets in the cluster can
-  read the signing key.
-- **It is a local demo.** There is no HTTPS. One address can make about 2 requests a second, but nothing
-  deletes old log lines. If the disk fills up, the broker denies everyone, and a revoke cannot be saved.
+The attackers, what stops each one and all the open risks are in the [threat model](docs/threat-model.md). Three of the flaws
+that we found, with the attack and the fix, are in [three flaws](docs/three-flaws.md).
 
 ## How it was made
 
 I am a third-year software engineering student, and I built this to learn Go, security and infrastructure. I
 worked with Claude, an AI assistant, which is a co-author of every commit. The rules that it worked under are in
-[CLAUDE.md](CLAUDE.md).
+[CLAUDE.md](CLAUDE.md), and nothing is merged without my approval.
 
-Some of the decisions that I made:
-
-- The mandate and the policy are both checked, and the stricter one wins. A mandate cannot skip an approval.
-- Each company has its own rules.
-- After the stolen mandate worked, the next step was a key for each agent.
-- Nothing is merged without my approval.
-
-The reasons and the price of each decision are in [docs/decisions.md](docs/decisions.md).
-
-## Status
-
-- [x] The core: issue, verify and revoke
-- [x] Two companies, the database and Docker Compose
-- [x] Agents in Python: a scripted one, and one that uses Gemini
-- [x] Kubernetes on minikube, to demonstrate isolation
-- [x] A policy file, and approval by the person for some actions
-- [x] A key for each agent, so that a stolen mandate alone does not work
-- [x] Alerts for a company about signs of an attack
-- [x] Seven attempts to break it, and later attacks and experiments, with the results in [docs/findings.md](docs/findings.md)
+The main decisions were mine. For example: the stricter of the mandate and the policy wins, each company has its own rules, and
+after a stolen mandate worked, the next step was a key for each agent.
 
 ## Where things are
 
 | Path | What is in it |
 | --- | --- |
-| `internal/mandate/` | The core: issue, sign, verify and decide |
-| `internal/proof/` | The signature of an agent on one request. The agent and the broker both use it |
-| `internal/keyfile/` | Creates and loads a private key |
-| `internal/policy/`, `policy.json` | The rules of each company, and how they combine with a mandate |
-| `internal/store/`, `internal/audit/` | The database and the audit log |
-| `internal/person/` | Recognizes a person by their secret |
-| `internal/detect/` | Finds signs of an attack in the log, for the company that asks |
-| `cmd/broker/`, `cmd/company/` | The two programs |
-| `cmd/agentsign/` | Runs next to an agent and signs its requests |
-| `deploy/compose/` | Dockerfiles, Compose file and the invented customers |
-| `deploy/k8s/` | The same system in Kubernetes, with the network rules |
-| `agents/` | The two agents, and the code that adds the mandate and the proof to each request |
-| `lab/` | A local page to run the Gemini agent and label what it did |
-| `experiments/` | Longer runs of the Gemini agent, with their raw results |
-| `scripts/` | The demo, the tools that create a key and a secret, and the program that asks for approval |
+| `cmd/` | The programs: the broker, the company, and the one that signs for an agent |
+| `internal/` | The packages behind them. Start with `internal/mandate/`, the core |
+| `policy.json` | The rules of each company |
+| `agents/` | Two agents in Python: a scripted one, and one that uses Gemini |
+| `lab/`, `experiments/` | A local page and scripts that run the Gemini agent many times, with the raw results |
+| `deploy/`, `scripts/` | Docker Compose, Kubernetes, the demo, and the tools that create keys and ask for approval |
+| `docs/` | [How to run it](docs/running.md) · [design](docs/design.md) · [decisions](docs/decisions.md) · [threat model](docs/threat-model.md) · [three flaws](docs/three-flaws.md) · [all the attacks and experiments](docs/findings.md) · [what already exists](docs/research.md) · [notes for scaling](docs/scaling.md) |
 
 ## License
 

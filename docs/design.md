@@ -436,7 +436,7 @@ revokes. That is why the list of revokes is the data that must never be lost.
 3. A security fix comes with a test that failed before the fix.
 4. A decision goes in `decisions.md` with its price. An experiment goes in `findings.md`, and old
    results are never changed.
-5. guy approves every merge.
+5. The owner of the project approves every merge.
 
 **To add an action,** change all of these: `internal/mandate/issue.go`, `cmd/broker/details.go`,
 `policy.json`, `cmd/company/`, `agents/gemini_agent.py` and `lab/`. If one is forgotten, the action fails or is not offered. It is never

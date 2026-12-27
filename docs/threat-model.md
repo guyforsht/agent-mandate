@@ -124,6 +124,14 @@ The order is our opinion of the risk **if this were used with real customers**. 
 | N9 | **An old backup of the database** forgets the revokes that came after it | Medium | An empty file stops the broker. An old one does not | Save revokes in a second place |
 | N10 | **Nobody is told at the moment of an attack,** and a slow or careful attacker gives no alert at all | Medium | A company can ask for its alerts from the last 24 hours. They find a proof that was used again, a mandate without the agent's key, and 5 denials in 10 minutes | Send alerts out, and measure the numbers on real agents |
 
+Smaller limits, in no order:
+
+- **A question reaches the person only on this computer.** If the terminal program is closed, nobody is told, and the request ends as a no.
+- **The claim is the only fact that the question checks.** A new address with no city looks fine to the broker.
+- **The log shows what the broker decided,** not whether the company carried it out, and not the details, such as the new address.
+- **A misspelled id is not reported.** The answer to a revoke is "revoke recorded", even if there is no mandate with this id.
+- **A Kubernetes Secret is not encrypted by base64.** Whoever may read Secrets in the cluster can read the signing key.
+
 ## 6. What a company would have to do
 
 The guard protects a company only if these are true. The first one matters most, because the company itself does not check mandates.
