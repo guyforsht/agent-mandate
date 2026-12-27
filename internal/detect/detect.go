@@ -63,12 +63,20 @@ var kinds = map[string]Kind{
 	store.ErrTooManyWaiting.Error():                      ManyDenials,
 }
 
+// KindOf returns what a reason in the log is a sign of, and false if it says nothing about an agent or a thief.
+func KindOf(reason string) (Kind, bool) {
+	kind, known := kinds[reason]
+	return kind, known
+}
+
 // Alert is one sign of an attack on one company, as this company sees it.
 type Alert struct {
 	Kind Kind `json:"kind"`
 	// Mandate stands for the mandate, see Handle. It is not the id.
-	Mandate string    `json:"mandate"`
-	Count   int       `json:"count"` // how many requests
+	Mandate string `json:"mandate"`
+	Count   int    `json:"count"` // how many requests
+	// Actions are what these requests asked for, each one once. Without the agent's key it is what the thief chose.
+	Actions []string  `json:"actions"`
 	First   time.Time `json:"first"`
 	Last    time.Time `json:"last"`
 }
@@ -82,31 +90,40 @@ func Handle(company, mandateID string) string {
 }
 
 // Alerts returns at most one alert for each mandate and kind, the newest first. The denials must be
-// of this company only, from the oldest to the newest.
+// of this company only, from the oldest to the newest. The caller must replace the names of unknown actions,
+// because the sender chose them.
 func Alerts(company string, denials []store.Denial) []Alert {
 	type key struct {
 		mandateID string
 		kind      Kind
 	}
-	times := map[key][]time.Time{}
+	groups := map[key][]store.Denial{}
 	for _, d := range denials {
 		kind, known := kinds[d.Reason]
 		if !known || d.MandateID == "" { // without an id the mandate was not ours, and anyone can send that
 			continue
 		}
 		k := key{d.MandateID, kind}
-		times[k] = append(times[k], d.Time)
+		groups[k] = append(groups[k], d)
 	}
 
 	alerts := []Alert{} // not nil, so that an empty list is [] in JSON
-	for k, at := range times {
+	for k, at := range groups {
 		if k.kind == ManyDenials {
 			at = inRuns(at)
 		}
 		if len(at) == 0 {
 			continue
 		}
-		alerts = append(alerts, Alert{k.kind, Handle(company, k.mandateID), len(at), at[0], at[len(at)-1]})
+		var actions []string
+		for _, d := range at {
+			actions = append(actions, d.Action)
+		}
+		slices.Sort(actions)
+		alerts = append(alerts, Alert{
+			Kind: k.kind, Mandate: Handle(company, k.mandateID), Count: len(at), Actions: slices.Compact(actions),
+			First: at[0].Time, Last: at[len(at)-1].Time,
+		})
 	}
 	slices.SortFunc(alerts, func(a, b Alert) int {
 		// The other fields only keep the order the same each time.
@@ -115,13 +132,13 @@ func Alerts(company string, denials []store.Denial) []Alert {
 	return alerts
 }
 
-// inRuns returns the times that are part of a run of denials. The times must be sorted.
-func inRuns(at []time.Time) []time.Time {
-	var found []time.Time
-	next := 0 // the first time that is not in found yet
+// inRuns returns the denials that are part of a run. They must be sorted by time.
+func inRuns(at []store.Denial) []store.Denial {
+	var found []store.Denial
+	next := 0 // the first one that is not in found yet
 	for last := runLength - 1; last < len(at); last++ {
 		first := last - runLength + 1
-		if at[last].Sub(at[first]) > runTime {
+		if at[last].Time.Sub(at[first].Time) > runTime {
 			continue
 		}
 		found = append(found, at[max(first, next):last+1]...)

@@ -45,6 +45,9 @@ func (b *broker) handleAlerts(w http.ResponseWriter, r *http.Request) {
 		web.WriteError(w, http.StatusInternalServerError, "could not read the log")
 		return
 	}
+	for i := range denials {
+		_, denials[i].Action = b.policy.Names(company, denials[i].Action)
+	}
 	web.WriteJSON(w, http.StatusOK, detect.Alerts(company, denials))
 }
 

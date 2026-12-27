@@ -62,6 +62,17 @@ func TestAlerts(t *testing.T) {
 	}
 }
 
+// Only the actions of the requests that are counted.
+func TestAlertActions(t *testing.T) {
+	list := denials("action not allowed", 0, 60, 61, 62, 63, 64)
+	for i, action := range []string{"long before", "b", "a", "b", "b", "a"} {
+		list[i].Action = action
+	}
+	if got := Alerts("company-a", list); len(got) != 1 || !slices.Equal(got[0].Actions, []string{"a", "b"}) {
+		t.Errorf("alerts = %+v, want a and b", got)
+	}
+}
+
 // Denials of two agents must not add up to one run.
 func TestAlertsForEachMandate(t *testing.T) {
 	list := denials("action not allowed", 0, 1, 2, 3, 4)
