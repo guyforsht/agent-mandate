@@ -1,4 +1,4 @@
-// Command genkey creates the private key that the broker signs mandates with.
+// Command genkey creates the key pair of the mandates: the private key signs them, and the public key checks them.
 // Run it once, from the project folder: go run ./scripts/genkey
 package main
 
@@ -9,11 +9,18 @@ import (
 	"agent-mandate/internal/keyfile"
 )
 
-const keyPath = "keys/signing.key"
+const (
+	keyPath    = "keys/signing.key"
+	publicPath = "keys/signing.pub"
+)
 
 func main() {
-	if _, err := keyfile.Create(keyPath); err != nil {
+	public, err := keyfile.Create(keyPath)
+	if err != nil {
 		log.Fatalf("create key: %v", err)
 	}
-	fmt.Println("created", keyPath)
+	if err := keyfile.SavePublic(publicPath, public); err != nil {
+		log.Fatalf("save public key: %v", err)
+	}
+	fmt.Println("created", keyPath, "and", publicPath)
 }
