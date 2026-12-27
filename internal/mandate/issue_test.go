@@ -89,6 +89,17 @@ func TestValidate(t *testing.T) {
 		{"negative", limited(Ask, -1, 500), false},
 		{"allowed, but nothing alone", limited(Allow, 0, 500), false},
 		{"asked, but something alone", limited(Ask, 100, 500), false},
+		{"with totals", totals(Allow, 100, 300, 500, 1000), true},
+		{"asked, with a total", totals(Ask, 0, 0, 500, 1000), true},
+		{"total alone is all of it", totals(Allow, 100, 1000, 500, 1000), true},
+		{"no totals", totals(Allow, 100, 0, 500, 0), false},
+		{"no total alone", totals(Allow, 100, 0, 500, 1000), false},
+		{"no total", totals(Ask, 0, 0, 500, 0), false},
+		{"total alone under one payment", totals(Allow, 100, 99, 500, 1000), false},
+		{"total under one payment", totals(Allow, 100, 300, 500, 499), false},
+		{"total alone over the total", totals(Allow, 100, 1001, 500, 1000), false},
+		{"asked, but a total alone", totals(Ask, 0, 100, 500, 1000), false},
+		{"negative total", totals(Ask, 0, -1, 500, 1000), false},
 		{"no meaning", func(m *Mandate) { m.Companies["company-b"]["read_claim"] = Grant{Allow, "", nil} }, false},
 	}
 	for _, tt := range tests {
@@ -107,5 +118,11 @@ func TestValidate(t *testing.T) {
 }
 
 func limited(rule Rule, alone, most money.Amount) func(*Mandate) {
-	return func(m *Mandate) { m.Companies["company-b"]["pay"] = Grant{rule, "m", &Limit{alone, most}} }
+	return func(m *Mandate) { m.Companies["company-b"]["pay"] = Grant{rule, "m", &Limit{alone, alone, most, most}} }
+}
+
+func totals(rule Rule, alone, aloneTotal, most, mostTotal money.Amount) func(*Mandate) {
+	return func(m *Mandate) {
+		m.Companies["company-b"]["pay"] = Grant{rule, "m", &Limit{Alone: alone, AloneTotal: aloneTotal, Most: most, MostTotal: mostTotal}}
+	}
 }

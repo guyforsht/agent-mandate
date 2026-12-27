@@ -88,20 +88,20 @@ func (g giver) give(agent, agentKey string) (issued, error) {
 	if err != nil {
 		return issued{}, err
 	}
-	paying := false // whether the agent can pay alone
+	paying := false
 	expires := time.Now().Add(time.Duration(hours) * time.Hour)
 
 	fmt.Fprintf(g.out, "\n=== What you are about to sign ===\nAgent: %s\nUntil: %s\n", agent, expires.Format("2 Jan 2006 15:04"))
 	for _, company := range slices.Sorted(maps.Keys(chosen)) {
 		for _, action := range slices.Sorted(maps.Keys(chosen[company])) {
-			paying = paying || chosen[company][action].Limit != nil && chosen[company][action].Rule == "allow"
+			paying = paying || chosen[company][action].Limit != nil
 			fmt.Fprintf(g.out, "  - %s at %s: %s\n", terminal.Printable(action), terminal.Printable(company),
 				summary(chosen[company][action], forms[company][action]))
 		}
 	}
 	fmt.Fprintln(g.out, "Everything else is denied.")
 	if paying {
-		fmt.Fprintln(g.out, "WARNING: the limit is for EACH payment. Nobody counts them together, so the agent can pay many times without asking you.")
+		fmt.Fprintln(g.out, "A total is for this mandate only. Another mandate that still works has a total of its own.")
 	}
 	answer, err := g.ask("Sign it? Type yes, or no to stop: ", "yes", "no")
 	if err != nil || answer != "yes" {
@@ -178,11 +178,12 @@ func summary(chosen grant, o offer) string {
 	alone := chosen.Rule == "allow"
 	if chosen.Limit != nil {
 		currency := terminal.Printable(o.money().Currency)
-		text := fmt.Sprintf("you are asked for each payment. More than %s %s is denied", chosen.Limit.Most, currency)
+		l := chosen.Limit
+		text := fmt.Sprintf("you are asked for each payment. More than %s %s for one, or %s %s in total, is denied", l.Most, currency, l.MostTotal, currency)
 		if alone {
-			text = fmt.Sprintf("up to %s %s for each payment ALONE, without asking you. ", chosen.Limit.Alone, currency)
-			if chosen.Limit.Most > chosen.Limit.Alone {
-				text += fmt.Sprintf("Up to %s %s you are asked. ", chosen.Limit.Most, currency)
+			text = fmt.Sprintf("ALONE, without asking you, up to %s %s for one payment and %s %s in total. ", l.Alone, currency, l.AloneTotal, currency)
+			if l.Most > l.Alone || l.MostTotal > l.AloneTotal {
+				text += fmt.Sprintf("If you approve, up to %s %s for one and %s %s in total. ", l.Most, currency, l.MostTotal, currency)
 			}
 			text += "More is denied"
 		}
@@ -220,7 +221,7 @@ func (o offer) money() *form.Field {
 	return nil
 }
 
-// limit asks how much one payment may be. It returns nil if this action has no money.
+// limit asks how much one payment may be, and all of them together. It returns nil if this action has no money.
 func (g giver) limit(o offer, rule string) (*mandate.Limit, error) {
 	field := o.money()
 	if field == nil {
@@ -229,22 +230,31 @@ func (g giver) limit(o offer, rule string) (*mandate.Limit, error) {
 	limit := &mandate.Limit{}
 	if rule == "allow" {
 		var err error
-		if limit.Alone, err = g.amount("Up to how much may it pay ALONE, each time?", 1, *field); err != nil {
+		if limit.Alone, err = g.amount("Up to how much may it pay ALONE, each time?", 1, field.Max, *field); err != nil {
 			return nil, err
 		}
-		if limit.Alone == field.Max {
-			limit.Most = field.Max
-			return limit, nil
+		if limit.AloneTotal, err = g.amount("Up to how much ALONE in total, for all the payments of this mandate? After that you are asked.",
+			limit.Alone, money.Largest, *field); err != nil {
+			return nil, err
 		}
 	}
-	most, err := g.amount("Up to how much may it pay if you approve? More than this is always denied.", max(limit.Alone, 1), *field)
-	limit.Most = most
+	limit.Most = field.Max
+	if limit.Alone < field.Max {
+		var err error
+		if limit.Most, err = g.amount("Up to how much may it pay each time if you approve? More than this is always denied.",
+			max(limit.Alone, 1), field.Max, *field); err != nil {
+			return nil, err
+		}
+	}
+	total, err := g.amount("Up to how much in total, together with what you approve? More than this is always denied.",
+		max(limit.Most, limit.AloneTotal), money.Largest, *field)
+	limit.MostTotal = total
 	return limit, err
 }
 
-// amount asks for an amount between least and the max of the company.
-func (g giver) amount(question string, least money.Amount, field form.Field) (money.Amount, error) {
-	limits := fmt.Sprintf("From %s to %s %s: ", least, field.Max, terminal.Printable(field.Currency))
+// amount asks for an amount between least and most.
+func (g giver) amount(question string, least, most money.Amount, field form.Field) (money.Amount, error) {
+	limits := fmt.Sprintf("From %s to %s %s: ", least, most, terminal.Printable(field.Currency))
 	fmt.Fprintf(g.out, "%s\n%s", question, limits)
 	for {
 		line, err := g.line()
@@ -254,7 +264,7 @@ func (g giver) amount(question string, least money.Amount, field form.Field) (mo
 		if line != "" && !strings.Contains(line, ".") {
 			line += ".00" // a person may type 100
 		}
-		if amount, err := money.Parse(line); err == nil && amount >= least && amount <= field.Max {
+		if amount, err := money.Parse(line); err == nil && amount >= least && amount <= most {
 			return amount, nil
 		}
 		fmt.Fprintf(g.out, "Please type an amount, such as 49.90. %s", limits)
@@ -353,6 +363,6 @@ func main() {
 	}
 	fmt.Println("Saved in", mandatePath)
 	if before != "" {
-		fmt.Printf("The mandate that was there before still works until it expires or you revoke it: %s\n", terminal.Printable(before))
+		fmt.Printf("The mandate that was there before still works until it expires or you revoke it, with limits of its own: %s\n", terminal.Printable(before))
 	}
 }

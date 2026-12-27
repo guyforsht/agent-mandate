@@ -16,6 +16,9 @@ var Currencies = []string{"ILS", "EUR", "USD"}
 // Amount is a number of small units: 4990 is 49.90. Zero means that there is no amount.
 type Amount int64
 
+// Largest is the largest amount that Parse accepts.
+const Largest Amount = 9_999_999_99
+
 var pattern = regexp.MustCompile(`^(0|[1-9][0-9]{0,6})\.[0-9]{2}$`)
 
 // Parse reads an amount. Every amount has exactly one way to write it, and it is more than zero.

@@ -13,6 +13,7 @@ import (
 	"agent-mandate/internal/mandate"
 	"agent-mandate/internal/policy"
 	"agent-mandate/internal/proof"
+	"agent-mandate/internal/store"
 	"agent-mandate/internal/web"
 )
 
@@ -44,8 +45,17 @@ func (b *broker) handleForward(w http.ResponseWriter, r *http.Request) {
 			status, decision = http.StatusBadRequest, policy.Decision{Reason: err.Error()}
 		}
 	}
+	payment := store.Payment{MandateID: m.ID, Company: company, Action: action, Alone: decision.Outcome == policy.Allow}
+	var limit mandate.Limit // zero denies every payment
+	if signed.Amount != nil {
+		payment.Amount = *signed.Amount
+	}
+	if grant := m.Companies[company][action]; grant.Limit != nil {
+		limit = *grant.Limit
+	}
+	decision, c := b.count(payment, limit, decision)
 	if decision.Outcome == policy.NeedsApproval {
-		b.askPerson(w, r, m, signed)
+		b.askPerson(w, r, m, signed, c.before)
 		return
 	}
 	decision = b.logDecision(m.ID, company, action, decision)
@@ -54,7 +64,7 @@ func (b *broker) handleForward(w http.ResponseWriter, r *http.Request) {
 		b.report(m, signed, decision)
 		return
 	}
-	b.send(r.Context(), w, m.Person, company, action, []byte(content))
+	b.send(r.Context(), w, m.Person, company, action, []byte(content), c.id)
 	b.report(m, signed, decision)
 }
 
@@ -73,7 +83,8 @@ func (b *broker) signedRequest(r *http.Request, body []byte, token, company, act
 // send asks the company to do the action and passes its answer on to w. It checks nothing: the
 // caller must have decided and logged that the action is allowed. It returns the HTTP status
 // of the company, or 0 if there was no usable answer.
-func (b *broker) send(ctx context.Context, w http.ResponseWriter, person, company, action string, body []byte) int {
+// payment is what count returned: if the company refuses, it does not count.
+func (b *broker) send(ctx context.Context, w http.ResponseWriter, person, company, action string, body []byte, payment int64) int {
 	// The customer is the person in the signed mandate. The company never sees the mandate.
 	target := b.companies[company] + "/customers/" + url.PathEscape(person) + "/actions/" + url.PathEscape(action)
 	req, err := http.NewRequestWithContext(ctx, http.MethodPost, target, bytes.NewReader(body))
@@ -98,6 +109,7 @@ func (b *broker) send(ctx context.Context, w http.ResponseWriter, person, compan
 		return 0
 	}
 
+	b.settle(payment, resp.StatusCode) // before the answer, so that the agent can try again at once
 	w.Header().Set("Content-Type", resp.Header.Get("Content-Type"))
 	w.WriteHeader(resp.StatusCode)
 	if _, err := io.Copy(w, io.LimitReader(resp.Body, web.MaxBodySize)); err != nil {

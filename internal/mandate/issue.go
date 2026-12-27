@@ -63,7 +63,10 @@ func (m Mandate) validate(now time.Time) error {
 				if l.Alone < 0 || l.Most <= 0 || l.Alone > l.Most {
 					return fmt.Errorf("%w: the limits of %q do not make sense", ErrInvalid, action)
 				}
-				if (grant.Rule == Allow) != (l.Alone > 0) {
+				if l.AloneTotal < l.Alone || l.MostTotal < l.Most || l.AloneTotal > l.MostTotal {
+					return fmt.Errorf("%w: the totals of %q are missing or too small", ErrInvalid, action)
+				}
+				if (grant.Rule == Allow) != (l.Alone > 0) || (l.Alone > 0) != (l.AloneTotal > 0) {
 					return fmt.Errorf("%w: the rule of %q and its limit do not say the same", ErrInvalid, action)
 				}
 			}

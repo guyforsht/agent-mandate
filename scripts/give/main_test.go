@@ -16,6 +16,7 @@ import (
 
 	"agent-mandate/internal/form"
 	"agent-mandate/internal/mandate"
+	"agent-mandate/internal/money"
 	"agent-mandate/internal/terminal"
 )
 
@@ -162,7 +163,6 @@ const shop = `{"company-c":{"pay_bill":{"says":"Pay your bill","changes":"irreve
 	"fields":{"amount":{"type":"money","currency":"ILS","max":"500.00"}}}}}`
 
 func TestLimits(t *testing.T) {
-	const many = "the agent can pay many times without asking you"
 	asks := strings.Replace(shop, `"rule":"allow"`, `"rule":"ask"`, 1)
 	for name, tt := range map[string]struct {
 		forms   string
@@ -171,12 +171,18 @@ func TestLimits(t *testing.T) {
 		want    mandate.Limit
 		screen  string
 	}{
-		"two limits":         {shop, []string{"alone", "100", "500", "1", "yes"}, "allow", mandate.Limit{Alone: 10000, Most: 50000}, "up to 100.00 ILS for each payment ALONE"},
-		"with a fraction":    {shop, []string{"alone", "49.90", "49.90", "1", "yes"}, "allow", mandate.Limit{Alone: 4990, Most: 4990}, many},
-		"all of it alone":    {shop, []string{"alone", "500.00", "1", "yes"}, "allow", mandate.Limit{Alone: 50000, Most: 50000}, many},
-		"asked each time":    {shop, []string{"ask", "200", "1", "yes"}, "ask", mandate.Limit{Most: 20000}, "you are asked for each payment. More than 200.00 ILS is denied"},
-		"the company asks":   {asks, []string{"alone", "ask", "200", "1", "yes"}, "ask", mandate.Limit{Most: 20000}, "Here you are asked every time"},
-		"only a real amount": {shop, []string{"alone", "", "0", "-5", "501", "1,000", "all", "5.5", "100", "99", "500", "1", "yes"}, "allow", mandate.Limit{Alone: 10000, Most: 50000}, "at most 500.00 ILS each time"},
+		"four limits": {shop, []string{"alone", "100", "300", "500", "1000", "1", "yes"}, "allow", limits(10000, 30000, 50000, 100000),
+			"ALONE, without asking you, up to 100.00 ILS for one payment and 300.00 ILS in total. If you approve, up to 500.00 ILS for one and 1000.00 ILS in total. More is denied"},
+		"never asked": {shop, []string{"alone", "49.90", "49.90", "49.90", "49.90", "1", "yes"}, "allow", limits(4990, 4990, 4990, 4990),
+			"49.90 ILS in total. More is denied"},
+		"all of it alone": {shop, []string{"alone", "500.00", "500", "700", "1", "yes"}, "allow", limits(50000, 50000, 50000, 70000),
+			"up to 500.00 ILS for one payment"},
+		"asked each time": {shop, []string{"ask", "200", "300", "1", "yes"}, "ask", limits(0, 0, 20000, 30000),
+			"you are asked for each payment. More than 200.00 ILS for one, or 300.00 ILS in total, is denied"},
+		"the company asks": {asks, []string{"alone", "ask", "200", "200", "1", "yes"}, "ask", limits(0, 0, 20000, 20000), "Here you are asked every time"},
+		"only a real amount": {shop, []string{"alone", "", "0", "-5", "501", "1,000", "all", "5.5", "100", "99", "300", "99", "501", "500", "299", "499", "10000000", "1000", "1", "yes"},
+			"allow", limits(10000, 30000, 50000, 100000), "at most 500.00 ILS each time"},
+		"the total is at least the total alone": {shop, []string{"alone", "100", "900", "500", "899", "900", "1", "yes"}, "allow", limits(10000, 90000, 50000, 90000), "From 900.00"},
 	} {
 		t.Run(name, func(t *testing.T) {
 			_, screen, sent, err := give(t, tt.forms, signed, tt.answers...)
@@ -187,16 +193,20 @@ func TestLimits(t *testing.T) {
 			if got.Rule != tt.rule || got.Limit == nil || *got.Limit != tt.want || !strings.Contains(screen, tt.screen) {
 				t.Errorf("sent %+v %+v, want %+v\n%s", got, got.Limit, tt.want, screen)
 			}
-			if strings.Contains(screen, many) != (tt.rule == "allow") {
-				t.Errorf("wrong warning about many payments:\n%s", screen)
+			if !strings.Contains(screen, "Another mandate that still works has a total of its own") {
+				t.Errorf("no note about other mandates:\n%s", screen)
 			}
 		})
 	}
-	for _, answers := range [][]string{{"alone"}, {"alone", "100"}, {"ask"}} {
+	for _, answers := range [][]string{{"alone"}, {"alone", "100"}, {"alone", "100", "300"}, {"alone", "100", "300", "500"}, {"ask"}, {"ask", "200"}} {
 		if _, _, sent, err := give(t, shop, signed, answers...); !errors.Is(err, errNothing) || sent != nil {
 			t.Errorf("%v: sent %+v, %v", answers, sent, err)
 		}
 	}
+}
+
+func limits(alone, aloneTotal, most, mostTotal money.Amount) mandate.Limit {
+	return mandate.Limit{Alone: alone, AloneTotal: aloneTotal, Most: most, MostTotal: mostTotal}
 }
 
 func TestDescribeFields(t *testing.T) {
