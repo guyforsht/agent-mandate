@@ -13,6 +13,10 @@ it, and one revoke stops the agent at every company.
 "The guard" in the picture is called the **broker** in the code. The decisions are made in plain code and never by
 a model. When something cannot be checked, the answer is no.
 
+The guard serves two sides: it protects the company, and it holds the agent to what the person allowed. Here one broker
+stands in front of both companies and also issues the mandates. In a real product each company would run its own guard,
+which could check a mandate but not make one. See [docs/design.md](docs/design.md).
+
 This is a learning and portfolio project, not a product. Similar protocols and products already
 exist. Every company and customer in it is invented, and the companies here are plain programs without an agent.
 
