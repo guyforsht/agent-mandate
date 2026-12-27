@@ -8,6 +8,7 @@ import (
 	"net/http"
 
 	"agent-mandate/internal/audit"
+	"agent-mandate/internal/link"
 	"agent-mandate/internal/mandate"
 	"agent-mandate/internal/person"
 	"agent-mandate/internal/policy"
@@ -17,14 +18,31 @@ import (
 
 // broker holds what the handlers need to answer requests.
 type broker struct {
-	publicKey  ed25519.PublicKey  // checks mandates
-	privateKey ed25519.PrivateKey // signs mandates, and never leaves the broker
-	people     *person.List
-	readers    *person.List // the companies that may read their alerts, by a secret of their own
-	db         *store.Store // revokes and the audit log
-	audit      *audit.Log
-	policy     policy.Policy
-	companies  map[string]string // name to address
+	publicKey ed25519.PublicKey // checks mandates and approvals. The broker has no key that signs
+	authority *link.Client      // knows the revokes, and asks the person
+	readers   *person.List      // the companies that may read their alerts, by a secret of their own
+	db        *store.Store      // used proofs and the audit log
+	audit     *audit.Log
+	policy    policy.Policy
+	companies map[string]string // name to address
+}
+
+// memory is what mandate.Check asks about: the broker remembers used proofs, and the authority knows the revokes.
+type memory struct {
+	*store.Store
+	authority *link.Client
+}
+
+func (b *broker) memory() memory { return memory{b.db, b.authority} }
+
+// IsRevoked asks the authority every time, so a revoke works at once. It hides the method of the store with the
+// same name, because the database of the broker has no revokes.
+func (m memory) IsRevoked(person, id string) (bool, error) {
+	revoked, err := m.authority.IsRevoked(person, id)
+	if err != nil {
+		log.Printf("check revocation: %v", err) // the caller denies, and says only that it could not check
+	}
+	return revoked, err
 }
 
 type verifyRequest struct {
@@ -54,7 +72,7 @@ func (b *broker) handleVerify(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	m, fromMandate := mandate.Check(signedRequest(r, body, req.Mandate, req.Company, req.Action), b.publicKey, b.db)
+	m, fromMandate := mandate.Check(signedRequest(r, body, req.Mandate, req.Company, req.Action), b.publicKey, b.memory())
 	decision := b.logDecision(m.ID, req.Company, req.Action, b.policy.Decide(fromMandate, req.Company, req.Action))
 	web.WriteJSON(w, http.StatusOK, verifyResponse{Allowed: decision.Outcome == policy.Allow, Reason: decision.Reason})
 }

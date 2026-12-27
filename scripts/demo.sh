@@ -4,11 +4,12 @@
 # waits until she answers, and company-a sees that someone attacked it. It stops with an error if any step gives a different answer than expected.
 #
 # It uses its own key, secret and database, and deletes them at the end.
-# Needs: Docker, Go, curl and jq. Port 8080 must be free.
+# Needs: Docker, Go, curl and jq. Ports 8080 and 8081 must be free.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
-broker=http://localhost:8080
+broker=http://localhost:8080    # for agents and companies
+authority=http://localhost:8081 # for dana
 work=$(mktemp -d)
 export KEYS_DIR="$work/keys"
 
@@ -25,11 +26,11 @@ trap cleanup EXIT
 start() {
   compose up -d "$@"
   for _ in $(seq 50); do
-    curl -s -m 1 "$broker/hello" >/dev/null && return
+    curl -s -m 1 "$broker/hello" >/dev/null && curl -s -m 1 "$authority/hello" >/dev/null && return
     sleep 0.2
   done
-  compose logs broker >&2
-  fail "the broker did not start"
+  compose logs broker authority >&2
+  fail "the broker or the authority did not start"
 }
 
 # ask COMPANY ACTION STATUS TEXT: the agent asks the broker for an action. The answer must
@@ -49,9 +50,11 @@ for tool in docker go curl jq; do
   command -v "$tool" >/dev/null || fail "$tool is not installed"
 done
 docker info >/dev/null 2>&1 || fail "Docker is not running"
-if curl -s -m 1 -o /dev/null "$broker"; then fail "port 8080 is in use, stop the other broker first"; fi
+for address in "$broker" "$authority"; do
+  if curl -s -m 1 -o /dev/null "$address"; then fail "$address is in use, stop the other broker and authority first"; fi
+done
 
-step "Create a signing key, a secret for dana and keys for two agents, and start the broker and two companies"
+step "Create a signing key, a secret for dana and keys for two agents, and start the authority, the broker and two companies"
 go build -o "$work" ./scripts/genkey ./scripts/addperson ./scripts/addagent ./scripts/addcompany ./cmd/agentsign
 (cd "$work" && ./genkey && ./addperson dana && ./addagent agent-1 && ./addagent thief && ./addcompany company-a && ./addcompany company-b) >/dev/null
 secret=$(cat "$work/secrets/dana.secret")
@@ -63,7 +66,7 @@ echo "   ready"
 give() {
   local expires issued
   expires=$(date -u -v+1H +%Y-%m-%dT%H:%M:%SZ 2>/dev/null || date -u -d '+1 hour' +%Y-%m-%dT%H:%M:%SZ)
-  issued=$(curl -s "$broker/mandates" -H "Authorization: Bearer $secret" -d '{
+  issued=$(curl -s "$authority/mandates" -H "Authorization: Bearer $secret" -d '{
     "agent": "agent-1",
     "agent_key": "'"$(cat "$work/secrets/agent-1.pub")"'",
     "companies": '"$1"',
@@ -76,6 +79,13 @@ give() {
 
 step "Dana gives the agent a mandate for one hour: only read_claim, at both companies"
 give '{"company-a": ["read_claim"], "company-b": ["read_claim"]}'
+
+step "Only the authority can sign: the broker has the public key, and not the signing key"
+files() { docker run --rm --network none --volumes-from "$(compose ps -q "$1"):ro" busybox ls /keys | tr '\n' ' '; }
+echo "   authority: $(files authority)"
+echo "   broker: $(files broker)"
+[[ $(files authority) == *signing.key* ]] || fail "the check itself is broken: the authority has no signing key"
+[[ $(files broker) == "companies.json signing.pub " ]] || fail "the broker has files that it must not have"
 
 step "The mandate works at both companies"
 ask company-a read_claim 200 '"claim":"in review"'
@@ -109,6 +119,17 @@ if from_agent --post-data= http://company-a:8080/customers/dana/actions/read_cla
   fail "the agent reached company-a directly"
 fi
 echo "   agent -> company-a: no connection"
+# By address too, because a name that is not found proves less than a closed network.
+address=$(docker inspect -f '{{(index .NetworkSettings.Networks "agent-mandate-demo_authority").IPAddress}}' "$(compose ps -q authority)")
+[[ $address ]] || fail "the authority has no address"
+# from NETWORK URL: tries to read this address from a container in this network.
+from() { docker run --rm --network "agent-mandate-demo_$1" busybox wget -qO- -T 3 "$2"; }
+[[ $(from authority "http://$address:8081/hello" 2>&1) == *hello ]] || fail "the check itself is broken: the authority does not answer"
+for place in "http://authority:8081" "http://authority:8082" "http://$address:8081" "http://$address:8082"; do
+  answer=$(from agents "$place/hello" 2>&1) && fail "the agent reached the authority at $place"
+  [[ $answer != *"server returned error"* ]] || fail "the agent reached the authority at $place"
+done
+echo "   agent -> authority: no connection"
 
 step "One company cannot reach the other"
 from_company_a() { docker run --rm --network agent-mandate-demo_company-a busybox wget -qO- -T 3 "$@"; }
@@ -121,7 +142,7 @@ echo "   company-a -> company-b: no connection"
 # approve CREDENTIAL STATUS TEXT: someone with this credential approves the request in $request.
 approve() {
   local answer
-  answer=$(curl -s -w ' %{http_code}' -X POST "$broker/approvals/$request/approve" -H "Authorization: Bearer $1")
+  answer=$(curl -s -w ' %{http_code}' -X POST "$authority/approvals/$request/approve" -H "Authorization: Bearer $1")
   echo "   approve -> ${answer//$'\n'/}"
   [[ $answer == *"$2" && $answer == *"$3"* ]] || fail "expected $2 with \"$3\""
 }
@@ -130,8 +151,8 @@ step "Dana gives a wider mandate: cancelling too, but only at company-a. It stil
 give '{"company-a": ["read_claim", "cancel_policy"], "company-b": ["read_claim"]}'
 ask company-b cancel_policy 403 "action not allowed"
 ask company-a cancel_policy 202 "waiting for approval"
-request=$(curl -s "$broker/approvals" -H "Authorization: Bearer $secret" | jq -er '.[0].id') || fail "dana was not asked"
-claim=$(curl -s "$broker/approvals" -H "Authorization: Bearer $secret" | jq -r '.[0].claim')
+request=$(curl -s "$authority/approvals" -H "Authorization: Bearer $secret" | jq -er '.[0].id') || fail "dana was not asked"
+claim=$(curl -s "$authority/approvals" -H "Authorization: Bearer $secret" | jq -r '.[0].claim')
 echo "   dana also sees her claim at company-a: $claim"
 [[ $claim == "in review" ]] || fail "dana was not told about the open claim"
 
@@ -141,7 +162,7 @@ approve "$secret" 200 '"policy":"cancelled"'
 approve "$secret" 404 "no such request"
 
 step "Dana revokes the mandate once"
-revoked=$(curl -s -X POST "$broker/mandates/$id/revoke" -H "Authorization: Bearer $secret")
+revoked=$(curl -s -X POST "$authority/mandates/$id/revoke" -H "Authorization: Bearer $secret")
 echo "   $revoked"
 [[ $revoked == *"revoke recorded"* ]] || fail "the revoke was not recorded"
 
@@ -154,5 +175,11 @@ compose down
 start
 ask company-a read_claim 403 "mandate revoked"
 ask company-b read_claim 403 "mandate revoked"
+
+step "While the authority is down, the broker cannot check a revoke, so it denies"
+give '{"company-a": ["read_claim"]}'
+ask company-a read_claim 200 '"claim":"in review"'
+compose stop authority
+ask company-a read_claim 403 "cannot check revocation"
 
 printf '\nDEMO PASSED\n'

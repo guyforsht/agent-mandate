@@ -6,16 +6,16 @@ If an AI agent has your password, it can do everything that you can. Sayag gives
 permission for these actions, at these companies, until this date. A broker checks every request against
 it, and one revoke stops the agent at every company.
 
-**Go** (broker, companies) · **Python** (agents, lab) · **SQLite** · **Docker Compose** · **Kubernetes**
+**Go** (authority, broker, companies) · **Python** (agents, lab) · **SQLite** · **Docker Compose** · **Kubernetes**
 
 <img src="docs/images/overview.png" width="520" alt="A person gives an agent a mandate. Every request of the agent goes to the guard, which checks the signature, the sender, the expiry and the revokes, what the person allowed, and what the company allows. If all the checks pass it is allowed, a sensitive action waits for the person, and if any check fails it is denied. The answer of the company goes back to the agent.">
 
 "The guard" in the picture is called the **broker** in the code. The decisions are made in plain code and never by
 a model. When something cannot be checked, the answer is no.
 
-The guard serves two sides: it protects the company, and it holds the agent to what the person allowed. Here one broker
-stands in front of both companies and also issues the mandates. In a real product each company would run its own guard,
-which could check a mandate but not make one. See [docs/design.md](docs/design.md).
+The guard serves two sides: it protects the company, and it holds the agent to what the person allowed. It can check a
+mandate and cannot make one, because the signing key is in another program, the **authority**, on the side of the person. So a
+company could run its own guard. Here one broker stands in front of both companies. See [docs/design.md](docs/design.md).
 
 This is a learning and portfolio project, not a product. Similar protocols and products already
 exist. Every company and customer in it is invented, and the companies here are plain programs without an agent.
@@ -83,7 +83,7 @@ attempt 11 there.
 
 ## Run the demo
 
-You need Docker, Go, `curl` and `jq`. Port 8080 must be free.
+You need Docker, Go, `curl` and `jq`. Ports 8080 and 8081 must be free.
 
 ```bash
 ./scripts/demo.sh
@@ -111,15 +111,16 @@ python3 -m unittest discover experiments
 
 ```text
          issue / revoke / approve
-  person ─────────────────────────┐
-         (with a personal secret) │
-                                  ▼
+  person ─────────────────────> authority             has the signing key
+         (with a personal secret) │  ▲                SQLite: revokes, questions, log
+                   signed         │  │ revoked?
+                   approval       ▼  │ ask the person
   agent ─────────────────────> broker ──────────────> company-a
          request + mandate,       │    only if        company-b
          signed by the agent      │    allowed
                                   ▼                   (private network,
-                       SQLite: revokes, approvals,     only the broker
-                       audit log                       can reach it)
+                       has only the public key         only the broker
+                       SQLite: used proofs, log        can reach it)
 ```
 
 For every request the broker asks these questions, in this order:
@@ -147,7 +148,8 @@ The whole design is in [docs/design.md](docs/design.md), and the reason and the 
 - **Allowed is not the same as intended.** The broker sees that `update_address` is allowed. It does not know whether this
   is the address that the person meant. This is the open question of the project.
 - **A person is only as safe as their secret,** and an approval only as good as their attention.
-- **The broker is trusted completely.** Whoever controls it can sign any mandate.
+- **The authority is trusted completely.** Whoever controls it can sign any mandate. The broker cannot, but whoever controls it can send anything to
+  the companies.
 - **It is a local demo.** There is no HTTPS.
 
 The attackers, what stops each one and all the open risks are in the [threat model](docs/threat-model.md). Three of the flaws
@@ -166,7 +168,7 @@ after a stolen mandate worked, the next step was a key for each agent.
 
 | Path | What is in it |
 | --- | --- |
-| `cmd/` | The programs: the broker, the company, and the one that signs for an agent |
+| `cmd/` | The programs: the authority, the broker, the company, and the one that signs for an agent |
 | `internal/` | The packages behind them. Start with `internal/mandate/`, the core |
 | `policy.json` | The rules of each company |
 | `agents/` | Two agents in Python: a scripted one, and one that uses Gemini |

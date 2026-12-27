@@ -1,18 +1,12 @@
-# The broker. It needs a Secret with the signing key, which is not in this folder, because
-# secrets are never committed. Create it from the local files:
+# The broker. It needs a Secret with the public key, which can check a mandate and not sign one:
 #
-#   kubectl -n agent-mandate create secret generic broker-keys \
-#     --from-file=keys/signing.key --from-file=keys/people.json
+#   kubectl -n agent-mandate create secret generic broker-keys --from-file=keys/signing.pub
 #
-# Add --from-file=keys/companies.json if the companies may read their alerts.
-#
-# A Secret is encoded with base64, and that is not encryption: anyone who may read the Secret
-# can decode it. What protects the key is who may read it, and that only this pod mounts it.
+# To let companies read their alerts, add --from-file=keys/companies.json.
 
 # The policy file is inside the image. After a change in policy.json, build and load it again.
 
-# The disk for the database. It stays when the pod is replaced. Deleting this claim, or the
-# namespace, deletes the database, and then revoked mandates work again.
+# The disk for the database: the log, and the proofs and approvals that were already used.
 apiVersion: v1
 kind: PersistentVolumeClaim
 metadata:
@@ -45,6 +39,8 @@ spec:
           image: agent-mandate-broker
           imagePullPolicy: Never # built on this computer, see "minikube image load"
           env:
+            - name: AUTHORITY_URL
+              value: http://authority:8082
             - name: COMPANIES
               value: '{"company-a":"http://company-a:8080","company-b":"http://company-b:8080"}'
           ports:

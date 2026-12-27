@@ -1,7 +1,6 @@
 package main
 
 import (
-	"bytes"
 	"cmp"
 	"fmt"
 	"io"
@@ -11,7 +10,6 @@ import (
 	"testing"
 	"time"
 
-	"agent-mandate/internal/audit"
 	"agent-mandate/internal/mandate"
 	"agent-mandate/internal/policy"
 	"agent-mandate/internal/web"
@@ -62,12 +60,12 @@ func allowed(companies, actions []string) mandate.Companies {
 
 // issueFor returns the id and token of a mandate from dana that never asks. So if a test expects a
 // question, it comes from the policy.
-func issueFor(t *testing.T, b *broker, companies, actions []string) (id, token string) {
+func issueFor(t *testing.T, b *system, companies, actions []string) (id, token string) {
 	t.Helper()
 	id, token, err := mandate.Issue(mandate.Mandate{
 		Person: "dana", Agent: "agent-1", AgentKey: agentPublic, Companies: allowed(companies, actions),
 		ExpiresAt: time.Now().Add(time.Hour),
-	}, b.privateKey)
+	}, b.home.Key)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -81,7 +79,7 @@ func TestForwardOnlyWhenAllowed(t *testing.T) {
 
 	_, token := issueFor(t, b, []string{"company-a", "company-x"}, []string{"read_claim"})
 	revokedID, revoked := issueFor(t, b, []string{"company-a"}, []string{"read_claim"})
-	if err := b.db.Revoke("dana", revokedID); err != nil {
+	if err := b.home.DB.Revoke("dana", revokedID); err != nil {
 		t.Fatal(err)
 	}
 
@@ -101,8 +99,8 @@ func TestForwardOnlyWhenAllowed(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			companyA.paths, companyB.paths = nil, nil
-			var logged bytes.Buffer
-			b.audit = audit.New(&logged, b.db)
+			var logged logBuffer
+			b.logTo(&logged)
 
 			rec := post(b, "/companies/"+tt.company+"/actions/"+tt.action, tt.authorization, "")
 

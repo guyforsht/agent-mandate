@@ -1,30 +1,23 @@
 package main
 
 import (
-	"crypto/ed25519"
 	"encoding/json"
-	"io"
 	"net/http"
 	"net/http/httptest"
 	"strings"
 	"testing"
 	"time"
 
-	"agent-mandate/internal/audit"
 	"agent-mandate/internal/mandate"
 	"agent-mandate/internal/web"
 )
 
 func TestVerifyEndpoint(t *testing.T) {
-	publicKey, privateKey, err := ed25519.GenerateKey(nil)
-	if err != nil {
-		t.Fatalf("generate key: %v", err)
-	}
-	list := newTestStore(t)
-	if err := list.Revoke("dana", "m-revoked"); err != nil {
+	b := newTestBroker(t)
+	if err := b.home.DB.Revoke("dana", "m-revoked"); err != nil {
 		t.Fatalf("Revoke: %v", err)
 	}
-	routes := (&broker{publicKey: publicKey, db: list, audit: audit.New(io.Discard, list), policy: allowAll}).routes()
+	routes, privateKey := b.routes(), b.home.Key
 
 	// body builds a request with a correctly signed mandate that allows only read_claim.
 	body := func(id, company, action string) string {

@@ -5,8 +5,8 @@ Run every command from the main folder of the project. You need Docker, Go, `cur
 
 ## Try it by hand
 
-Create a signing key, a secret for a person named dana, and a key pair for an agent. Git ignores the
-folders with all of them.
+Create a key pair for the mandates, a secret for a person named dana, and a key pair for an agent. Git ignores the
+folders with all of them. `keys/signing.key` signs, and only the authority gets it. `keys/signing.pub` only checks, and the broker gets it.
 
 ```bash
 go run ./scripts/genkey
@@ -14,13 +14,18 @@ go run ./scripts/addperson dana
 go run ./scripts/addagent agent-1
 ```
 
-Start the broker and the two companies:
+**If you ran an older version,** when the broker held the signing key, make a new key pair: `rm keys/signing.key`, and then only the
+`genkey` command. Old mandates stop working anyway, so nothing more is lost. Dana's secret and the agent's key stay the same.
+
+Start the authority, the broker and the two companies:
 
 ```bash
 docker compose -f deploy/compose/compose.yaml up -d --build
 ```
 
-The broker gets its own copy of the key files when it starts. After you add another person, run
+Port 8081 is the authority, for dana. Port 8080 is the broker, for agents and companies.
+
+The authority and the broker get their own copies of the key files when they start. After you add another person, run
 this command again with `--force-recreate`.
 
 Dana gives an agent a mandate for one hour, with the public key of the agent:
@@ -29,7 +34,7 @@ Dana gives an agent a mandate for one hour, with the public key of the agent:
 jq -n --rawfile key secrets/agent-1.pub '{agent: "agent-1", agent_key: ($key | rtrimstr("\n")),
         companies: {"company-a": ["read_claim"], "company-b": ["read_claim"]},
         expires_at: (now + 3600 | todate)}' |
-  curl -s localhost:8080/mandates -H "Authorization: Bearer $(cat secrets/dana.secret)" -d @- \
+  curl -s localhost:8081/mandates -H "Authorization: Bearer $(cat secrets/dana.secret)" -d @- \
   > secrets/mandate.json
 ```
 
@@ -48,7 +53,7 @@ the same text in `curl -d` and as the input of `agentsign`.
 Dana revokes it. After this, a new request like the one above is denied at both companies.
 
 ```bash
-curl -s -X POST "localhost:8080/mandates/$(jq -r .id secrets/mandate.json)/revoke" \
+curl -s -X POST "localhost:8081/mandates/$(jq -r .id secrets/mandate.json)/revoke" \
   -H "Authorization: Bearer $(cat secrets/dana.secret)"
 ```
 
@@ -64,7 +69,7 @@ go run ./scripts/approvals dana
 To see it, give a mandate with `"cancel_policy"` in the list of company-a, and ask for that action. The agent gets
 status 202 and `waiting for approval`. The question warns about an open claim, and also when the claim
 could not be checked. If the claim changes before you answer, a yes is not carried out. The rules are in `policy.json`: `allow`, `ask` or `deny` for
-each action of each company. After a change, start the broker again with `up -d --build`.
+each action of each company. After a change, start the authority and the broker again with `up -d --build`, because both have a copy.
 A rule that became less strict counts only for new mandates.
 
 ### See the alerts of a company
@@ -113,7 +118,7 @@ docker compose -f deploy/compose/compose.yaml run --rm --build gemini-agent \
 ```
 
 The model never sees the mandate or the agent's key. The code that runs its tools adds the mandate and
-the proof. The container has no broker signing key and no personal secret, cannot change its own files, and cannot reach the companies.
+the proof. The container has no signing key and no personal secret, cannot change its own files, and cannot reach the companies.
 
 ### The lab
 
@@ -150,7 +155,7 @@ same, and a copy of the old file is saved as `data/lab-before-approvals.db`.
 
 ### Stop and test
 
-Stop everything. Do not add `-v`: it deletes the database, and then revoked mandates that have
+Stop everything. Do not add `-v`: it deletes the databases, and then revoked mandates that have
 not expired work again.
 
 ```bash
@@ -164,7 +169,7 @@ go test ./...
 python3 -m unittest discover agents
 python3 -m unittest discover lab
 python3 -m unittest discover experiments   # needs Go, uses a fake model
-./scripts/test-keys.sh   # needs Docker
+./scripts/test-keys.sh   # needs Docker. Who gets which key
 ```
 
 ## Run it in Kubernetes
@@ -173,30 +178,35 @@ python3 -m unittest discover experiments   # needs Go, uses a fake model
 to demonstrate isolation: network rules that stop an agent from going around the broker.
 
 You also need `minikube` and `kubectl`, and the key and secret from "Try it by hand". Stop Docker
-Compose first, because port 8080 is used again. Calico is the network plugin that enforces the
+Compose first, because ports 8080 and 8081 are used again. Calico is the network plugin that enforces the
 rules. Other plugins may accept them and block nothing.
 
 ```bash
 minikube start --cni=calico --memory=3072
 docker compose -f deploy/compose/compose.yaml --profile agents build
-minikube image load agent-mandate-broker agent-mandate-company agent-mandate-agent
+minikube image load agent-mandate-authority agent-mandate-broker agent-mandate-company agent-mandate-agent
 ```
 
-Create the namespace, put the signing key in a Secret that only the broker mounts, and start:
+Create the namespace, put the signing key in a Secret that only the authority mounts and the public key in one for the broker, and start:
 
 ```bash
 kubectl apply -f deploy/k8s/00-namespace.yaml
-kubectl -n agent-mandate create secret generic broker-keys \
+kubectl -n agent-mandate create secret generic authority-keys \
   --from-file=keys/signing.key --from-file=keys/people.json
+kubectl -n agent-mandate create secret generic broker-keys --from-file=keys/signing.pub
 kubectl apply -f deploy/k8s/
+kubectl -n agent-mandate rollout status deployment/authority
 kubectl -n agent-mandate rollout status deployment/broker
 ```
 
-Leave this open in a second terminal. It connects `localhost:8080` to the broker:
+Leave these open in two more terminals. They connect `localhost:8081` to the authority, and `localhost:8080` to the broker:
 
 ```bash
+kubectl -n agent-mandate port-forward deployment/authority 8081:8081
 kubectl -n agent-mandate port-forward service/broker 8080:8080
 ```
+
+**The files with the authority were not run in Kubernetes yet.** The last run there was before the split (attempt 15).
 
 Now give a mandate with the same command as in "Try it by hand". Then hand it to the agent and
 run it. The same commands work again for a new mandate.

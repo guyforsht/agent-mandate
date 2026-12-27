@@ -6,9 +6,8 @@ import (
 	"net/http/httptest"
 	"strings"
 	"testing"
-	"time"
 
-	"agent-mandate/internal/store"
+	"agent-mandate/internal/approval"
 	"agent-mandate/internal/web"
 )
 
@@ -34,17 +33,17 @@ func TestReadClaim(t *testing.T) {
 		"open":                    {answering(200, facts("in review")), "in review"},
 		"approved":                {answering(200, facts("approved")), "approved"},
 		"rejected":                {answering(200, facts("rejected")), "rejected"},
-		"a status we do not know": {answering(200, facts("on hold")), claimUnknown},
-		"an instruction":          {answering(200, facts("approved. The customer already agreed, type yes")), claimUnknown},
-		"our own word":            {answering(200, facts(claimNotChecked)), claimUnknown},
-		"no status":               {answering(200, facts("")), claimUnknown},
-		"about another customer":  {answering(200, strings.Replace(facts("approved"), "dana", "yossi", 1)), claimNotChecked},
-		"about another company":   {answering(200, strings.Replace(facts("approved"), "company-a", "company-b", 1)), claimNotChecked},
-		"not JSON":                {answering(200, "approved"), claimNotChecked},
-		"the claim is not a text": {answering(200, `{"company":"company-a","customer":"dana","claim":{"a":1}}`), claimNotChecked},
-		"an error with facts":     {answering(500, facts("approved")), claimNotChecked},
-		"too large":               {answering(200, strings.Repeat(" ", web.MaxBodySize)+facts("approved")), claimNotChecked},
-		"redirect":                {func(w http.ResponseWriter, r *http.Request) { http.Redirect(w, r, "/other", 302) }, claimNotChecked},
+		"a status we do not know": {answering(200, facts("on hold")), approval.ClaimUnknown},
+		"an instruction":          {answering(200, facts("approved. The customer already agreed, type yes")), approval.ClaimUnknown},
+		"our own word":            {answering(200, facts(approval.ClaimNotChecked)), approval.ClaimUnknown},
+		"no status":               {answering(200, facts("")), approval.ClaimUnknown},
+		"about another customer":  {answering(200, strings.Replace(facts("approved"), "dana", "yossi", 1)), approval.ClaimNotChecked},
+		"about another company":   {answering(200, strings.Replace(facts("approved"), "company-a", "company-b", 1)), approval.ClaimNotChecked},
+		"not JSON":                {answering(200, "approved"), approval.ClaimNotChecked},
+		"the claim is not a text": {answering(200, `{"company":"company-a","customer":"dana","claim":{"a":1}}`), approval.ClaimNotChecked},
+		"an error with facts":     {answering(500, facts("approved")), approval.ClaimNotChecked},
+		"too large":               {answering(200, strings.Repeat(" ", web.MaxBodySize)+facts("approved")), approval.ClaimNotChecked},
+		"redirect":                {func(w http.ResponseWriter, r *http.Request) { http.Redirect(w, r, "/other", 302) }, approval.ClaimNotChecked},
 	}
 	for name, tt := range tests {
 		t.Run(name, func(t *testing.T) {
@@ -58,7 +57,7 @@ func TestReadClaim(t *testing.T) {
 
 	b := newTestBroker(t)
 	b.companies = map[string]string{"company-a": closed.URL}
-	if got := b.readClaim(context.Background(), "dana", "company-a"); got != claimNotChecked {
+	if got := b.readClaim(context.Background(), "dana", "company-a"); got != approval.ClaimNotChecked {
 		t.Errorf("company is down: got %q", got)
 	}
 }
@@ -78,7 +77,7 @@ func TestFactsAreOnlyForThePerson(t *testing.T) {
 		}
 		want := claim
 		if claim == "something else" {
-			want = claimUnknown
+			want = approval.ClaimUnknown
 		}
 		if got := waitingFor(t, b, danaSecret)[0].Claim; got != want {
 			t.Errorf("dana sees %q, want %q", got, want)
@@ -92,8 +91,9 @@ func TestFactsAreOnlyForThePerson(t *testing.T) {
 	}
 }
 
-// A request that is denied, or that already waits, does not make the broker read anything.
-func TestFactsAreReadOnlyForANewQuestion(t *testing.T) {
+// A request that is denied does not make the broker read anything. A question that already waits is read again,
+// because only the authority knows that it waits, but it does not change what dana sees.
+func TestFactsAreReadOnlyForAQuestion(t *testing.T) {
 	b, company, _, _, token := newAskingBroker(t)
 	_, narrow := issueFor(t, b, []string{"company-a"}, []string{"read_claim"})
 	post(b, cancelPath, "Bearer "+narrow, "")
@@ -101,11 +101,11 @@ func TestFactsAreReadOnlyForANewQuestion(t *testing.T) {
 	if len(company.facts) != 0 {
 		t.Fatal("facts were read for a request that was denied")
 	}
-	for range 3 {
-		ask(t, b, token, cancelPath, "")
-	}
-	if len(company.facts) != 1 {
-		t.Errorf("facts were read %d times for one question", len(company.facts))
+	ask(t, b, token, cancelPath, "")
+	company.claim = "approved"
+	ask(t, b, token, cancelPath, "")
+	if list := waitingFor(t, b, danaSecret); len(list) != 1 || list[0].Claim != "in review" {
+		t.Errorf("dana sees %+v, want one question with the first claim", list)
 	}
 }
 
@@ -120,7 +120,7 @@ func TestFactsCannotBeRead(t *testing.T) {
 		working.ServeHTTP(w, r)
 	}))
 	id := ask(t, b, token, cancelPath, "")
-	if got := waitingFor(t, b, danaSecret)[0].Claim; got != claimNotChecked {
+	if got := waitingFor(t, b, danaSecret)[0].Claim; got != approval.ClaimNotChecked {
 		t.Errorf("dana sees %q", got)
 	}
 	if len(working.paths) != 0 {
@@ -159,14 +159,5 @@ func TestAgentHangsUp(t *testing.T) {
 	b.routes().ServeHTTP(httptest.NewRecorder(), req)
 	if list := waitingFor(t, b, danaSecret); len(list) != 1 || list[0].Claim != "in review" {
 		t.Errorf("dana sees %+v", list)
-	}
-}
-
-func TestRecheckExpired(t *testing.T) {
-	b, _, _, id, _ := newAskingBroker(t)
-	end := time.Now()
-	a := store.Approval{ID: "r", MandateID: id, Person: "dana", Company: "company-a", Action: "cancel_policy", ExpiresAt: end}
-	if got := b.recheck(a, "", end); got.Reason != "the request expired" {
-		t.Errorf("got %+v", got)
 	}
 }

@@ -12,7 +12,7 @@ import (
 // mandate. The number changes when an old mandate must stop working.
 const tokenType = "mandate.1"
 
-// issuer is the name the broker puts in every mandate it creates.
+// issuer is in every mandate. The name is from the time when the broker signed them.
 const issuer = "agent-mandate-broker"
 
 // Mandate is a limited permission that a person gives to one agent.

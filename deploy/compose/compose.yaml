@@ -1,7 +1,7 @@
 name: agent-mandate
 
 # What every agent container has. It runs once, only when asked. It receives the
-# mandate and the agent's own key. The broker's signing key and the person's secret are not here.
+# mandate and the agent's own key. The signing key and the person's secret are not here.
 x-agent: &agent
   image: agent-mandate-agent
   profiles: [agents]
@@ -29,24 +29,22 @@ x-agent: &agent
   security_opt: ["no-new-privileges:true"] # cannot gain more rights by running a program
 
 services:
-  # Runs once before the broker and gives it a copy of the key files that its user can read.
-  # On Linux the broker (user 65534) cannot open files that belong to you and have mode 600,
+  # Runs once before the authority and gives it a copy of the key files that its user can read.
+  # On Linux the authority (user 65534) cannot open files that belong to you and have mode 600,
   # and opening them to everyone on this computer would be worse. See docs/decisions.md.
-  broker-keys:
+  authority-keys: &copy-keys
     image: busybox:1.37
-    # The old copy is deleted first, so a missing file stops the broker. Only companies.json may be
-    # missing: then no company can read its alerts.
+    # The old copy is deleted first, so a missing file stops the authority.
     command:
       - sh
       - -c
       - >-
-        umask 077 && cd /broker-keys && rm -f signing.key people.json companies.json &&
+        umask 077 && cd /copy && rm -f signing.key people.json &&
         cp /host-keys/signing.key /host-keys/people.json . &&
-        if [ -e /host-keys/companies.json ]; then cp /host-keys/companies.json .; fi &&
-        chmod 400 *.key *.json && chown 65534:65534 *.key *.json
+        chmod 400 signing.key people.json && chown 65534:65534 signing.key people.json
     volumes:
       - ${KEYS_DIR:-../../keys}:/host-keys:ro # the demo uses its own keys
-      - broker-keys:/broker-keys
+      - authority-keys:/copy
     # Root, but with only the two powers it needs: read files of any owner, and change the owner.
     user: "0:0"
     network_mode: none
@@ -54,6 +52,23 @@ services:
     cap_drop: [ALL]
     cap_add: [DAC_OVERRIDE, CHOWN]
     security_opt: ["no-new-privileges:true"]
+
+  # The same for the broker, which gets only the public key. In the past this volume also held the signing key
+  # and the list of people, so they are deleted here. companies.json is the list of the secrets that read alerts.
+  # Without it the broker works, so it may be missing.
+  broker-keys:
+    <<: *copy-keys
+    command:
+      - sh
+      - -c
+      - >-
+        umask 077 && cd /copy && rm -f signing.key people.json signing.pub companies.json &&
+        cp /host-keys/signing.pub . &&
+        if [ -f /host-keys/companies.json ]; then cp /host-keys/companies.json .; fi &&
+        chmod 400 * && chown 65534:65534 *
+    volumes:
+      - ${KEYS_DIR:-../../keys}:/host-keys:ro
+      - broker-keys:/copy
 
   # The same for the key of the agent: runs before each agent, and copies its key to a volume that
   # only the user of the agents can read. There is one copy, so agents with different keys must not
@@ -82,21 +97,44 @@ services:
     cap_add: [DAC_OVERRIDE, CHOWN]
     security_opt: ["no-new-privileges:true"]
 
-  # The only service that this computer can reach, and the only one that can reach the companies.
+  # The person's side. It is the only service with the signing key. Port 8081 is for people, and only this
+  # computer can reach it. Port 8082 is for the broker. The agents and the companies are not in its networks.
+  authority:
+    depends_on:
+      authority-keys: { condition: service_completed_successfully }
+    build:
+      context: ../..
+      dockerfile: deploy/compose/authority.Dockerfile
+    environment:
+      GUARDS: '{"company-a":"http://broker:8080","company-b":"http://broker:8080"}'
+    volumes:
+      - authority-keys:/keys:ro
+      - authority-data:/data
+    ports:
+      - "127.0.0.1:8081:8081"
+    networks: [people, authority]
+    read_only: true # it can write only to /data
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+
+  # The only service that agents can reach, and the only one that can reach the companies. It can check a
+  # mandate and not sign one.
   broker:
     depends_on:
       broker-keys: { condition: service_completed_successfully }
+      authority: { condition: service_started }
     build:
       context: ../..
       dockerfile: deploy/compose/broker.Dockerfile
     environment:
+      AUTHORITY_URL: http://authority:8082
       COMPANIES: '{"company-a":"http://company-a:8080","company-b":"http://company-b:8080"}'
     volumes:
       - broker-keys:/keys:ro
       - broker-data:/data
     ports:
       - "127.0.0.1:8080:8080"
-    networks: [agents, company-a, company-b]
+    networks: [agents, authority, company-a, company-b]
 
   # Two companies from one image. Only the mounted file is different.
   # There is no "ports" section on purpose: this computer cannot reach them.
@@ -135,10 +173,13 @@ services:
       GEMINI_MODEL: ${GEMINI_MODEL:-}
 
 volumes:
-  # The database. It stays when the containers are removed, but "down -v" deletes it,
+  # The database of the authority. It stays when the containers are removed, but "down -v" deletes it,
   # and then revoked mandates work again.
+  authority-data:
+  # The database of the broker: its log, and the proofs and approvals that were already used.
   broker-data:
-  # The broker's copy of the key files. It is made again on every start, so it is safe to delete.
+  # The copies of the key files. They are made again on every start, so they are safe to delete.
+  authority-keys:
   broker-keys:
   # The agent's copy of its key. Also made again on every start.
   agent-key:
@@ -146,6 +187,11 @@ volumes:
 networks:
   # The agents' side.
   agents:
+  # The person's side. Only the authority is here. It exists so that this computer can reach port 8081.
+  people:
+  # Between the broker and the authority. The broker believes whoever answers here, so nobody else may be here.
+  authority:
+    internal: true
   # Each company is alone with the broker. The companies trust whoever reaches them, so in one
   # network a company could act at the other without a mandate. "internal" also means no way out to
   # the internet.
