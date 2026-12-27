@@ -60,7 +60,8 @@ agent  --(request + mandate + proof)--> broker --(only if allowed)--> company-a 
 | `internal/policy/`, `policy.json` | The rules of each company, and how they combine with a mandate |
 | `internal/store/`, `internal/audit/` | SQLite (revokes, approvals and events), and the audit log |
 | `internal/person/` | Recognizes a person by their secret |
-| `cmd/broker/` | The HTTP service: `POST /mandates`, `/mandates/{id}/revoke`, `/verify`, `/companies/{company}/actions/{action}`, `/approvals/{id}/approve` or `/refuse`, and `GET /approvals` |
+| `internal/detect/` | Finds signs of an attack in the log. It only reports, and never blocks |
+| `cmd/broker/` | The HTTP service: `POST /mandates`, `/mandates/{id}/revoke`, `/verify`, `/companies/{company}/actions/{action}`, `/approvals/{id}/approve` or `/refuse`, and `GET /approvals`, `/alerts` |
 | `cmd/company/` | One program, run twice as two fake insurance companies |
 | `cmd/agentsign/` | Runs next to an agent and signs its requests, because Python has no Ed25519 |
 | `agents/` | Python agents: a scripted one, and one that uses Gemini |
@@ -107,6 +108,7 @@ hour is a no.
   An agent can never approve its own request.
 - The agent never has the broker's signing key, and the model never sees the mandate or the agent's key.
 - Companies are reachable only from the broker.
+- A company sees only its own alerts, and never who the person is.
 - Agent containers stay locked down: non-root user, read-only filesystem, no capabilities,
   `no-new-privileges`.
 - Every decision is logged with time, mandate id, action, company, result and reason.
@@ -146,7 +148,8 @@ attempts in `docs/findings.md`, their summary in `README.md`, and the runs in `d
 - Never commit keys, secrets, `.env` or database files. `.gitignore` covers them; check
   `git status` before each commit.
 - Never print the contents of `keys/`, `secrets/` or `.env`, in a terminal or in a message.
-- Keys are generated locally by `scripts/genkey`, `scripts/addperson` and `scripts/addagent`.
+- Keys are generated locally by `scripts/genkey`, `scripts/addperson`, `scripts/addagent` and
+  `scripts/addcompany`.
 
 ## Out of scope unless I ask
 

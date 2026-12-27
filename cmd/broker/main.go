@@ -23,10 +23,11 @@ import (
 )
 
 const (
-	keyPath    = "keys/signing.key" // created by scripts/genkey
-	peoplePath = "keys/people.json" // created by scripts/addperson
-	policyPath = "policy.json"      // the rules of each company
-	dbPath     = "data/broker.db"   // created when the broker starts for the first time
+	keyPath     = "keys/signing.key"    // created by scripts/genkey
+	peoplePath  = "keys/people.json"    // created by scripts/addperson
+	readersPath = "keys/companies.json" // created by scripts/addcompany
+	policyPath  = "policy.json"         // the rules of each company
+	dbPath      = "data/broker.db"      // created when the broker starts for the first time
 )
 
 // handleHello answers GET /hello with a short text.
@@ -44,6 +45,7 @@ func (b *broker) routes() http.Handler {
 	mux.HandleFunc("GET /approvals", b.handleWaiting)
 	mux.HandleFunc("POST /approvals/{id}/approve", b.handleApprove)
 	mux.HandleFunc("POST /approvals/{id}/refuse", b.handleRefuse)
+	mux.HandleFunc("GET /alerts", b.handleAlerts)
 	mux.HandleFunc("POST /companies/{company}/actions/{action}", b.handleForward)
 	return mux
 }
@@ -74,6 +76,10 @@ func main() {
 	if err != nil {
 		log.Fatal(err)
 	}
+	readers, err := loadReaders(readersPath)
+	if err != nil {
+		log.Fatal(err)
+	}
 	rules, err := policy.Load(policyPath)
 	if err != nil {
 		log.Fatal(err)
@@ -90,6 +96,7 @@ func main() {
 		publicKey:  privateKey.Public().(ed25519.PublicKey),
 		privateKey: privateKey,
 		people:     people,
+		readers:    readers,
 		db:         db,
 		audit:      audit.New(os.Stdout, db),
 		companies:  companies,

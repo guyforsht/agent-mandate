@@ -22,6 +22,7 @@ type broker struct {
 	publicKey  ed25519.PublicKey  // checks mandates
 	privateKey ed25519.PrivateKey // signs mandates, and never leaves the broker
 	people     *person.List
+	readers    *person.List // the companies that may read their alerts, by a secret of their own
 	db         *store.Store // revokes and the audit log
 	audit      *audit.Log
 	policy     policy.Policy

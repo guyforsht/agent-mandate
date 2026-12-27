@@ -29,6 +29,8 @@ exist. Every company and customer in it is invented, and the companies here are 
   works once.
 - **Stops everything at once.** One revoke works at every company, also after a restart.
 - **Writes down every decision,** with its reason.
+- **Tells a company about signs of an attack.** For example, a mandate that was used without the key of its agent. Each company
+  sees only what happened at its own door.
 
 ![Dana asks her agent to cancel a policy. The broker finds an open claim and asks her first, and she refuses](docs/images/demo.gif)
 
@@ -160,6 +162,9 @@ attempt 11 there.
 
 ## What it does not solve
 
+The attackers, what stops each one and the open risks in order are in the [threat model](docs/threat-model.md). Three of the flaws
+that we found, with the attack and the fix, are in [three flaws](docs/three-flaws.md).
+
 - **A thief with the mandate and the agent's key is the agent.** Both are in the agent's container, so
   whoever breaks into it gets both. They work until the mandate expires or is revoked. The key helps when only
   the mandate leaks, or a request is copied on the way.
@@ -182,6 +187,8 @@ attempt 11 there.
   audit log. If it stops, every agent stops.
 - **The log shows what the broker decided,** not whether the company carried it out, and not the
   details, such as the new address.
+- **The alerts find only simple attacks.** An attacker who stays under 5 denials in 10 minutes is not found. An honest agent
+  with a bug can cause an alert. Nothing is blocked, and nobody is told: the company has to ask.
 - **A misspelled id is not reported.** The answer to a revoke is "revoke recorded", even if there
   is no mandate with this id.
 - **The Gemini agent can reach any public site on port 443.** A NetworkPolicy knows addresses and
@@ -226,6 +233,7 @@ The reasons and the price of each decision are in [docs/decisions.md](docs/decis
 | `internal/policy/`, `policy.json` | The rules of each company, and how they combine with a mandate |
 | `internal/store/`, `internal/audit/` | The database and the audit log |
 | `internal/person/` | Recognizes a person by their secret |
+| `internal/detect/` | Finds signs of an attack in the log, for the company that asks |
 | `cmd/broker/`, `cmd/company/` | The two programs |
 | `cmd/agentsign/` | Runs next to an agent and signs its requests |
 | `deploy/compose/` | Dockerfiles, Compose file and the invented customers |
