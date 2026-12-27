@@ -1,0 +1,6 @@
+{
+  "name": "company-c",
+  "customers": {
+    "dana": { "bill": "420.00", "plan": "basic", "line": "open" }
+  }
+}

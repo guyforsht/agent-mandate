@@ -17,7 +17,7 @@ go run ./scripts/addagent agent-1
 **If you ran an older version,** when the broker held the signing key, make a new key pair: `rm keys/signing.key`, and then only the
 `genkey` command. Old mandates stop working anyway, so nothing more is lost. Dana's secret and the agent's key stay the same.
 
-Start the authority, the broker and the two companies:
+Start the authority, the broker and the three companies:
 
 ```bash
 docker compose -f deploy/compose/compose.yaml up -d --build
@@ -38,7 +38,7 @@ go run ./scripts/give dana agent-1
 - `ask`: dana approves each request.
 - `no`: denied.
 
-For the example below, type `alone` for `read_claim` at both companies and `no` for the rest, then `1` hour and `yes`. The mandate is saved in
+For the example below, type `alone` for `read_claim` at company-a and company-b and `no` for the rest, then `1` hour and `yes`. The mandate is saved in
 `secrets/mandate.json`. Until the last `yes` nothing is signed, and Ctrl+C stops it.
 
 The agent uses it. `agentsign` signs this one request, and the proof works once and for one minute:
@@ -75,6 +75,22 @@ could not be checked. If the claim changes before you answer, a yes is not carri
 `companies/`: `allow`, `ask` or `deny` for each action. After a change, start the authority and the broker again with `up -d --build`, because both have a copy.
 A rule that became less strict counts only for new mandates. If you change a text or a field of an
 action, mandates that were already given stop working for this action, and the agent gets `the company changed this action after the person agreed`.
+
+### Pay a bill, with a limit
+
+`company-c` is a phone company. No real money moves: a payment only changes a number in memory. Run `scripts/give` again, and answer `alone` for `pay_bill`. It asks for two amounts: how much the
+agent can pay alone, and how much after your yes. Type `100` and `300`. Then:
+
+```bash
+path=/companies/company-c/actions/pay_bill
+details='{"amount":"80.00"}'
+proof=$(printf %s "$details" | go run ./cmd/agentsign secrets/agent-1.key secrets/mandate.json POST $path)
+curl -s -X POST localhost:8080$path -d "$details" \
+  -H "Authorization: Bearer $(jq -r .mandate secrets/mandate.json)" -H "Agent-Proof: $proof"
+```
+
+`80.00` is paid at once, `250.00` waits for dana, and `300.01` is denied. An amount is a text with two digits after the dot. **The limit is for each payment,** so
+the agent can pay 100 many times. Revoke the mandate when you do not need it.
 
 ### See what your agent tried
 
@@ -215,7 +231,7 @@ rules. Other plugins may accept them and block nothing.
 ```bash
 minikube start --cni=calico --memory=3072
 docker compose -f deploy/compose/compose.yaml --profile agents build
-minikube image load agent-mandate-authority agent-mandate-broker agent-mandate-company agent-mandate-agent
+minikube image load agent-mandate-authority agent-mandate-broker agent-mandate-company agent-mandate-phone agent-mandate-agent
 ```
 
 Create the namespace, put the signing key in a Secret that only the authority mounts and the public key in one for the broker, and start:

@@ -11,14 +11,21 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"maps"
 	"os"
 	"path/filepath"
+	"reflect"
 	"regexp"
+	"slices"
 	"strings"
 	"unicode"
 
+	"agent-mandate/internal/money"
 	"agent-mandate/internal/policy"
 )
+
+// maxValues is how many values a choice can have, so that a person can read them all.
+const maxValues = 20
 
 // maxText is the longest text of a company that a person has to read.
 const maxText = 200
@@ -50,9 +57,14 @@ type Action struct {
 	Fields  map[string]Field `json:"fields"`   // the details. All of them are needed, and nothing else is accepted
 }
 
-// Field is one detail of an action.
+// Field is one detail of an action. A company chooses the names of its fields, and each type from a short list. This is
+// how we can check the requests of a company that we never saw before.
 type Field struct {
-	Type string `json:"type"` // only "text" for now
+	Type       string       `json:"type"`                  // "text", "money", "choice" or "date"
+	Currency   string       `json:"currency,omitempty"`    // of money. The agent does not send it
+	Max        money.Amount `json:"max,omitempty"`         // of money, for one request, also after a yes of the person
+	Values     []string     `json:"values,omitempty"`      // of a choice
+	WithinDays int          `json:"within_days,omitempty"` // of a date: from today until this number of days
 }
 
 // Forms holds the form of each company, by its name. A company that is not here offers nothing.
@@ -144,17 +156,59 @@ func (a Action) validate() error {
 	if a.Fields == nil {
 		return errors.New("fields is missing. Write {} if the action has no details")
 	}
+	amounts := 0
 	for field, f := range a.Fields {
 		if !name.MatchString(field) {
 			return fmt.Errorf("%q cannot be the name of a field", field)
 		}
-		if f.Type != "text" {
-			return fmt.Errorf("the type of %s is %q, want text", field, f.Type)
+		if err := f.validate(); err != nil {
+			return fmt.Errorf("%s: %w", field, err)
 		}
-		if outcome == policy.Allow {
+		if f.Type == "money" {
+			amounts++
+		}
+		if f.Type == "text" && outcome == policy.Allow {
 			// We cannot check what a free text says, so only the person can.
 			return fmt.Errorf("%s is free text, so the rule cannot be allow", field)
 		}
+	}
+	if amounts > 1 { // the limit of a person is for one amount
+		return errors.New("an action can have only one field of money")
+	}
+	return nil
+}
+
+// validate checks that a field has what its type needs, and nothing of another type: a "max" that does nothing would look
+// like a limit.
+func (f Field) validate() error {
+	want := Field{Type: f.Type}
+	switch f.Type {
+	case "text":
+	case "money":
+		if !slices.Contains(money.Currencies, f.Currency) || f.Max <= 0 {
+			return fmt.Errorf("money needs a max, and a currency from %v", money.Currencies)
+		}
+		want.Currency, want.Max = f.Currency, f.Max
+	case "choice":
+		if len(f.Values) == 0 || len(f.Values) > maxValues {
+			return fmt.Errorf("a choice needs between 1 and %d values", maxValues)
+		}
+		for i, value := range f.Values {
+			if !name.MatchString(value) || slices.Contains(f.Values[:i], value) {
+				return fmt.Errorf("%q cannot be a value here", value)
+			}
+		}
+		want.Values = f.Values
+	case "date":
+		if f.WithinDays < 1 || f.WithinDays > 365 {
+			return errors.New("a date needs within_days, from 1 to 365")
+		}
+		want.WithinDays = f.WithinDays
+	default:
+		return fmt.Errorf("the type is %q, want text, money, choice or date", f.Type)
+	}
+	if !reflect.DeepEqual(f, want) {
+		return fmt.Errorf("something here does not belong to the type %s", f.Type)
 	}
 	return nil
 }
@@ -173,11 +227,23 @@ func readable(text string) bool {
 // noRepeats returns an error if a name is written twice in one object. Go would keep only the last one, so a
 // "deny" that a person sees in the file could have no effect. Go also reads "Rule" as "rule", so
 // the size of the letters does not count.
-// It reads one value, and calls itself for an object inside an object. A form has no lists.
+// It reads one value, and calls itself for what is inside an object or a list.
 func noRepeats(decoder *json.Decoder) error {
 	token, err := decoder.Token()
-	if err != nil || token != json.Delim('{') { // anything else has nothing inside
+	if err != nil {
 		return err
+	}
+	if token == json.Delim('[') {
+		for decoder.More() {
+			if err := noRepeats(decoder); err != nil {
+				return err
+			}
+		}
+		_, err = decoder.Token() // the closing ]
+		return err
+	}
+	if token != json.Delim('{') { // anything else has nothing inside
+		return nil
 	}
 	seen := map[string]bool{}
 	for decoder.More() {
@@ -201,7 +267,8 @@ func noRepeats(decoder *json.Decoder) error {
 // Meaning returns a fingerprint of everything in an action that a person reads before they agree, or that the agent
 // can fill in. A person agrees to this, and not to a name. If the action or the company is not here, it returns "".
 //
-// The rule is not in it: the stricter one of the form and the mandate always wins, so a change there is safe. The hash is
+// The rule and the max of money are not in it: the stricter one of the form and the mandate always wins, and a mandate
+// always has both, so a change there is safe. The hash is
 // not cut to a shorter one, because the company writes both the old text and the new one, and could look for two that match.
 func (f Forms) Meaning(company, action string) string {
 	a, known := f[company].Actions[action]
@@ -209,6 +276,11 @@ func (f Forms) Meaning(company, action string) string {
 		return ""
 	}
 	a.Rule = ""
+	a.Fields = maps.Clone(a.Fields) // otherwise the next lines would change the form itself
+	for name, f := range a.Fields {
+		f.Max = 0
+		a.Fields[name] = f
+	}
 	text, err := json.Marshal(a) // JSON marks where each text ends, and always writes the fields in the same order
 	if err != nil {
 		return "" // and then every request is denied

@@ -44,7 +44,7 @@ spec:
           imagePullPolicy: Never # built on this computer, see "minikube image load"
           env:
             - name: GUARDS
-              value: '{"company-a":"http://broker:8080","company-b":"http://broker:8080"}'
+              value: '{"company-a":"http://broker:8080","company-b":"http://broker:8080","company-c":"http://broker:8080"}'
           ports:
             - containerPort: 8081 # people
             - containerPort: 8082 # the broker

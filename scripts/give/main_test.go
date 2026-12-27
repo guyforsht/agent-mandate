@@ -14,12 +14,14 @@ import (
 	"testing"
 	"time"
 
+	"agent-mandate/internal/form"
+	"agent-mandate/internal/mandate"
 	"agent-mandate/internal/terminal"
 )
 
 const offers = `{"company-a":{
-	"cancel_policy":{"says":"Cancel your policy","changes":"irreversible","you_lose":"Your cover","fields":[],"rule":"ask","meaning":"m-cancel"},
-	"read_claim":{"says":"See your claim","changes":"none","you_lose":"","fields":["number"],"rule":"allow","meaning":"m-read"}}}`
+	"cancel_policy":{"says":"Cancel your policy","changes":"irreversible","you_lose":"Your cover","fields":{},"rule":"ask","meaning":"m-cancel"},
+	"read_claim":{"says":"See your claim","changes":"none","you_lose":"","fields":{"number":{"type":"text"}},"rule":"allow","meaning":"m-read"}}}`
 
 type request struct {
 	Agent     string                      `json:"agent"`
@@ -67,7 +69,7 @@ func TestGive(t *testing.T) {
 	if err != nil || got != (issued{"m-1", "a.b.c"}) {
 		t.Fatalf("got %+v, %v", got, err)
 	}
-	want := map[string]map[string]grant{"company-a": {"cancel_policy": {"ask", "m-cancel"}, "read_claim": {"allow", "m-read"}}}
+	want := map[string]map[string]grant{"company-a": {"cancel_policy": {"ask", "m-cancel", nil}, "read_claim": {"allow", "m-read", nil}}}
 	if !reflect.DeepEqual(sent.Companies, want) || sent.Agent != "agent-1" || sent.AgentKey != "the-key" {
 		t.Errorf("sent %+v, want %+v", sent, want)
 	}
@@ -75,7 +77,7 @@ func TestGive(t *testing.T) {
 		t.Errorf("it lives %v, want 2 hours", left)
 	}
 	for _, text := range []string{
-		"  | Cancel your policy\n", "you lose:\n  | Your cover\n", "CANNOT be undone", "The agent fills in: number",
+		"  | Cancel your policy\n", "you lose:\n  | Your cover\n", "CANNOT be undone", "The agent fills in number: free text",
 		"cancel_policy at company-a: you are asked every time", "read_claim at company-a: ALONE",
 	} {
 		if !strings.Contains(screen, text) {
@@ -92,10 +94,10 @@ func TestChoices(t *testing.T) {
 		answers []string
 		want    map[string]grant
 	}{
-		"stricter than the company":                     {[]string{"no", "ask", "1", "yes"}, map[string]grant{"read_claim": {"ask", "m-read"}}},
-		"alone is not an answer where the company asks": {[]string{"alone", "no", "ask", "1", "yes"}, map[string]grant{"read_claim": {"ask", "m-read"}}},
-		"only whole words":                              {[]string{"", "y", "a", "ask me", " ASK ", "no", "1", "yes"}, map[string]grant{"cancel_policy": {"ask", "m-cancel"}}},
-		"only a real number of hours":                   {[]string{"ask", "no", "0", "-1", "721", "two", "", "720", "yes"}, map[string]grant{"cancel_policy": {"ask", "m-cancel"}}},
+		"stricter than the company":                     {[]string{"no", "ask", "1", "yes"}, map[string]grant{"read_claim": {"ask", "m-read", nil}}},
+		"alone is not an answer where the company asks": {[]string{"alone", "no", "ask", "1", "yes"}, map[string]grant{"read_claim": {"ask", "m-read", nil}}},
+		"only whole words":                              {[]string{"", "y", "a", "ask me", " ASK ", "no", "1", "yes"}, map[string]grant{"cancel_policy": {"ask", "m-cancel", nil}}},
+		"only a real number of hours":                   {[]string{"ask", "no", "0", "-1", "721", "two", "", "720", "yes"}, map[string]grant{"cancel_policy": {"ask", "m-cancel", nil}}},
 	} {
 		t.Run(name, func(t *testing.T) {
 			_, screen, sent, err := give(t, offers, signed, tt.answers...)
@@ -153,5 +155,59 @@ func TestSave(t *testing.T) {
 	info, _ := os.Stat(path)
 	if string(data) != `{"id":"m-2","mandate":"b"}`+"\n" || info.Mode().Perm() != 0o600 {
 		t.Errorf("got %s with mode %v", data, info.Mode())
+	}
+}
+
+const shop = `{"company-c":{"pay_bill":{"says":"Pay your bill","changes":"irreversible","rule":"allow","meaning":"m-pay",
+	"fields":{"amount":{"type":"money","currency":"ILS","max":"500.00"}}}}}`
+
+func TestLimits(t *testing.T) {
+	const many = "the agent can pay many times without asking you"
+	asks := strings.Replace(shop, `"rule":"allow"`, `"rule":"ask"`, 1)
+	for name, tt := range map[string]struct {
+		forms   string
+		answers []string
+		rule    string
+		want    mandate.Limit
+		screen  string
+	}{
+		"two limits":         {shop, []string{"alone", "100", "500", "1", "yes"}, "allow", mandate.Limit{Alone: 10000, Most: 50000}, "up to 100.00 ILS for each payment ALONE"},
+		"with a fraction":    {shop, []string{"alone", "49.90", "49.90", "1", "yes"}, "allow", mandate.Limit{Alone: 4990, Most: 4990}, many},
+		"all of it alone":    {shop, []string{"alone", "500.00", "1", "yes"}, "allow", mandate.Limit{Alone: 50000, Most: 50000}, many},
+		"asked each time":    {shop, []string{"ask", "200", "1", "yes"}, "ask", mandate.Limit{Most: 20000}, "you are asked for each payment. More than 200.00 ILS is denied"},
+		"the company asks":   {asks, []string{"alone", "ask", "200", "1", "yes"}, "ask", mandate.Limit{Most: 20000}, "Here you are asked every time"},
+		"only a real amount": {shop, []string{"alone", "", "0", "-5", "501", "1,000", "all", "5.5", "100", "99", "500", "1", "yes"}, "allow", mandate.Limit{Alone: 10000, Most: 50000}, "at most 500.00 ILS each time"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			_, screen, sent, err := give(t, tt.forms, signed, tt.answers...)
+			if err != nil || sent == nil {
+				t.Fatalf("%v\n%s", err, screen)
+			}
+			got := sent.Companies["company-c"]["pay_bill"]
+			if got.Rule != tt.rule || got.Limit == nil || *got.Limit != tt.want || !strings.Contains(screen, tt.screen) {
+				t.Errorf("sent %+v %+v, want %+v\n%s", got, got.Limit, tt.want, screen)
+			}
+			if strings.Contains(screen, many) != (tt.rule == "allow") {
+				t.Errorf("wrong warning about many payments:\n%s", screen)
+			}
+		})
+	}
+	for _, answers := range [][]string{{"alone"}, {"alone", "100"}, {"ask"}} {
+		if _, _, sent, err := give(t, shop, signed, answers...); !errors.Is(err, errNothing) || sent != nil {
+			t.Errorf("%v: sent %+v, %v", answers, sent, err)
+		}
+	}
+}
+
+func TestDescribeFields(t *testing.T) {
+	for want, f := range map[string]form.Field{
+		"free text":          {Type: "text"},
+		"one of basic, plus": {Type: "choice", Values: []string{"basic", "plus"}},
+		"until 30 days":      {Type: "date", WithinDays: 30},
+		"WARNING":            {Type: "password"},
+	} {
+		if got := describe(f); !strings.Contains(got, want) {
+			t.Errorf("got %q, want %q", got, want)
+		}
 	}
 }

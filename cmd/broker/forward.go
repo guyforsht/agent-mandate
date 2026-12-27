@@ -31,6 +31,7 @@ func (b *broker) handleForward(w http.ResponseWriter, r *http.Request) {
 	}
 
 	signed := b.signedRequest(r, body, token, company, action)
+	signed.Amount = b.forms.Amount(company, action, body)
 	m, fromMandate := mandate.Check(signed, b.publicKey, b.memory())
 	decision := b.policy.Decide(fromMandate, company, action)
 	if _, known := b.companies[company]; fromMandate.Allowed && !known {
