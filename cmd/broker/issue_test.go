@@ -1,105 +1,17 @@
 package main
 
 import (
-	"bytes"
-	"crypto/ed25519"
 	"encoding/json"
 	"fmt"
-	"io"
-	"net/http"
 	"net/http/httptest"
-	"path/filepath"
 	"strings"
 	"testing"
 	"time"
 
-	"agent-mandate/internal/audit"
+	"agent-mandate/internal/authority"
 	"agent-mandate/internal/mandate"
-	"agent-mandate/internal/person"
 	"agent-mandate/internal/policy"
-	"agent-mandate/internal/proof"
-	"agent-mandate/internal/store"
 )
-
-const (
-	danaSecret  = "test-secret-of-dana"
-	yossiSecret = "test-secret-of-yossi"
-)
-
-// newTestStore returns an empty database in a temporary folder.
-func newTestStore(t *testing.T) *store.Store {
-	t.Helper()
-	s, err := store.Start(filepath.Join(t.TempDir(), "data", "broker.db"))
-	if err != nil {
-		t.Fatalf("openStore: %v", err)
-	}
-	t.Cleanup(func() { s.Close() })
-	return s
-}
-
-// allowAll leaves the decision to the mandate, for tests that are not about the policy.
-var allowAll = policy.Policy{"company-a": everything, "company-b": everything, "company-x": everything}
-
-var everything = policy.Rules{"read_claim": policy.Allow, "update_address": policy.Allow, "cancel_policy": policy.Allow}
-
-// newTestBroker returns a broker that knows dana and yossi.
-func newTestBroker(t *testing.T) *broker {
-	t.Helper()
-	publicKey, privateKey, err := ed25519.GenerateKey(nil)
-	if err != nil {
-		t.Fatalf("generate key: %v", err)
-	}
-	path := filepath.Join(t.TempDir(), "people.json")
-	for name, secret := range map[string]string{"dana": danaSecret, "yossi": yossiSecret} {
-		if err := person.Add(path, name, secret); err != nil {
-			t.Fatalf("Add(%q): %v", name, err)
-		}
-	}
-	people, err := person.Load(path)
-	if err != nil {
-		t.Fatalf("Load: %v", err)
-	}
-	db := newTestStore(t)
-	return &broker{
-		publicKey:  publicKey,
-		privateKey: privateKey,
-		people:     people,
-		db:         db,
-		audit:      audit.New(io.Discard, db),
-		policy:     allowAll,
-	}
-}
-
-// agentPublic and agentPrivate are the key pair of agent-1 in all the tests.
-var agentPublic, agentPrivate, _ = ed25519.GenerateKey(nil)
-
-// newAgentRequest is a request that agent-1 signed. The mandate is in the header, or for /verify in
-// the body.
-func newAgentRequest(path, authorization, body string) *http.Request {
-	token := strings.TrimPrefix(authorization, "Bearer ")
-	if path == "/verify" {
-		var v verifyRequest
-		json.Unmarshal([]byte(body), &v) // some tests send bad JSON, and then there is no mandate
-		token = v.Mandate
-	}
-	req := httptest.NewRequest("POST", path, strings.NewReader(body))
-	if authorization != "" {
-		req.Header.Set("Authorization", authorization)
-	}
-	text, err := proof.Sign(proof.Request{Method: "POST", URI: path, Body: []byte(body), Mandate: token}, agentPrivate, time.Now())
-	if err != nil {
-		panic(err)
-	}
-	req.Header.Set(proof.Header, text)
-	return req
-}
-
-// post sends a signed request. Where the broker expects a person, it ignores the signature.
-func post(b *broker, path, authorization, body string) *httptest.ResponseRecorder {
-	rec := httptest.NewRecorder()
-	b.routes().ServeHTTP(rec, newAgentRequest(path, authorization, body))
-	return rec
-}
 
 // issueBody builds a request. extra is added inside the JSON object, for bad cases.
 func issueBody(action string, lifetime time.Duration, extra string) string {
@@ -114,7 +26,7 @@ func TestIssueThenVerify(t *testing.T) {
 	if rec.Code != 201 {
 		t.Fatalf("status = %d, body = %s", rec.Code, rec.Body)
 	}
-	var issued issueResponse
+	var issued authority.Issued
 	if err := json.Unmarshal(rec.Body.Bytes(), &issued); err != nil {
 		t.Fatalf("response is not JSON: %v", err)
 	}
@@ -170,8 +82,8 @@ func TestIssueRejects(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			b := newTestBroker(t)
-			var logged bytes.Buffer
-			b.audit = audit.New(&logged, b.db)
+			var logged logBuffer
+			b.logTo(&logged)
 
 			rec := post(b, "/mandates", tt.authorization, tt.body)
 			if !strings.Contains(logged.String(), `"msg":"refused","operation":"issue"`) {
@@ -188,11 +100,11 @@ func TestIssueRejects(t *testing.T) {
 }
 
 // issueOverHTTP gives a mandate as a person does, so the broker adds the rules of the companies.
-func issueOverHTTP(t *testing.T, b *broker, companies string) (rec *httptest.ResponseRecorder, token string) {
+func issueOverHTTP(t *testing.T, b *system, companies string) (rec *httptest.ResponseRecorder, token string) {
 	t.Helper()
 	rec = post(b, "/mandates", "Bearer "+danaSecret, fmt.Sprintf(`{"agent":"agent-1","agent_key":%q,"companies":%s,"expires_at":%q}`,
 		mandate.FormatAgentKey(agentPublic), companies, time.Now().Add(time.Hour).Format(time.RFC3339)))
-	var issued issueResponse
+	var issued authority.Issued
 	if err := json.Unmarshal(rec.Body.Bytes(), &issued); err != nil {
 		t.Fatal(err)
 	}
@@ -237,9 +149,9 @@ func TestRulesChangeAfterSigning(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			b, company, _, _, _ := newAskingBroker(t)
-			b.policy = policy.Policy{"company-a": {"cancel_policy": tt.before}}
+			b.usePolicy(policy.Policy{"company-a": {"cancel_policy": tt.before}})
 			_, token := issueOverHTTP(t, b, `{"company-a":["cancel_policy"]}`)
-			b.policy = policy.Policy{"company-a": {"cancel_policy": tt.after}}
+			b.usePolicy(policy.Policy{"company-a": {"cancel_policy": tt.after}})
 
 			wantAnswer(t, post(b, cancelPath, "Bearer "+token, ""), tt.wantStatus, "")
 
@@ -251,7 +163,7 @@ func TestRulesChangeAfterSigning(t *testing.T) {
 
 	// A new mandate gets the new rule.
 	b, _, _, _, _ := newAskingBroker(t)
-	b.policy = policy.Policy{"company-a": {"cancel_policy": allow}}
+	b.usePolicy(policy.Policy{"company-a": {"cancel_policy": allow}})
 	_, token := issueOverHTTP(t, b, `{"company-a":["cancel_policy"]}`)
 	wantAnswer(t, post(b, cancelPath, "Bearer "+token, ""), 200, "")
 }
@@ -259,7 +171,7 @@ func TestRulesChangeAfterSigning(t *testing.T) {
 // The person must hear that the company does not offer an action, and not get a mandate without it.
 func TestIssueOnlyWhatTheCompanyOffers(t *testing.T) {
 	b := newTestBroker(t)
-	b.policy = policy.Policy{"company-a": {"read_claim": policy.Allow, "cancel_policy": policy.Deny}}
+	b.usePolicy(policy.Policy{"company-a": {"read_claim": policy.Allow, "cancel_policy": policy.Deny}})
 	for _, companies := range []string{
 		`{"company-a":["read_claim","cancel_policy"]}`,
 		`{"company-a":["read_claim","update_address"]}`,

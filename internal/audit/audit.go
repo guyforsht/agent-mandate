@@ -1,4 +1,4 @@
-// Package audit records everything the broker decides: on the screen, and in the database.
+// Package audit records everything that the broker and the authority decide: on the screen, and in the database.
 // It has no parameter for the token, so that the token is never written.
 package audit
 
@@ -43,6 +43,14 @@ func (l *Log) Sent(mandateID, company, action, result, reason string) error {
 		"result", result, "reason", reason)
 	return l.db.AddEvent(store.Event{Name: "sent", MandateID: mandateID, Company: company,
 		Action: action, Result: result, Reason: reason})
+}
+
+// Approved records that a person said yes to a request. The broker makes the last checks after this, so it is
+// not a decision yet.
+func (l *Log) Approved(mandateID, person, company, action, reason string) error {
+	l.logger.Info("approved", "mandate_id", mandateID, "person", person, "company", company, "action", action, "reason", reason)
+	return l.db.AddEvent(store.Event{Name: "approved", MandateID: mandateID, Person: person, Company: company,
+		Action: action, Reason: reason})
 }
 
 // Issued records that a person gave a new mandate to an agent.

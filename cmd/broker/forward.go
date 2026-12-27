@@ -31,7 +31,8 @@ func (b *broker) handleForward(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	m, fromMandate := mandate.Check(signedRequest(r, body, token, company, action), b.publicKey, b.db)
+	signed := signedRequest(r, body, token, company, action)
+	m, fromMandate := mandate.Check(signed, b.publicKey, b.memory())
 	decision := b.policy.Decide(fromMandate, company, action)
 	if _, known := b.companies[company]; fromMandate.Allowed && !known {
 		decision = policy.Decision{Reason: "unknown company"}
@@ -44,7 +45,7 @@ func (b *broker) handleForward(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	if decision.Outcome == policy.NeedsApproval {
-		b.askPerson(w, r, m, company, action, content)
+		b.askPerson(w, r, m, signed)
 		return
 	}
 	decision = b.logDecision(m.ID, company, action, decision)

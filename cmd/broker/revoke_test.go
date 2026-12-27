@@ -1,7 +1,6 @@
 package main
 
 import (
-	"bytes"
 	"encoding/json"
 	"fmt"
 	"io"
@@ -10,20 +9,21 @@ import (
 	"time"
 
 	"agent-mandate/internal/audit"
+	"agent-mandate/internal/authority"
 	"agent-mandate/internal/mandate"
 )
 
 // TestWholeProcess follows one mandate from the moment it is issued until it is revoked.
 func TestWholeProcess(t *testing.T) {
 	b := newTestBroker(t)
-	var logged bytes.Buffer
-	b.audit = audit.New(&logged, b.db)
+	var logged logBuffer
+	b.logTo(&logged)
 
 	rec := post(b, "/mandates", "Bearer "+danaSecret, fmt.Sprintf(
 		`{"agent":"agent-1","agent_key":%q,"companies":{"company-a":["read_claim"],"company-b":["read_claim"]},"expires_at":%q}`,
 		mandate.FormatAgentKey(agentPublic),
 		time.Now().Add(time.Hour).Format(time.RFC3339)))
-	var issued issueResponse
+	var issued authority.Issued
 	if err := json.Unmarshal(rec.Body.Bytes(), &issued); err != nil || rec.Code != 201 {
 		t.Fatalf("issue: status = %d, body = %s, error = %v", rec.Code, rec.Body, err)
 	}
@@ -79,6 +79,9 @@ func TestDatabaseIsDown(t *testing.T) {
 	company := &fakeCompany{}
 	b.companies = map[string]string{"company-a": startCompany(t, company)}
 	id, token := issueFor(t, b, []string{"company-a"}, []string{"read_claim"})
+
+	b.home.DB.Close()
+	wantAnswer(t, post(b, readPath, "Bearer "+token, ""), 403, "cannot check revocation")
 	b.db.Close()
 
 	rec := post(b, "/companies/company-a/actions/read_claim", "Bearer "+token, "")
@@ -102,7 +105,7 @@ func TestLogIsDown(t *testing.T) {
 	id, token := issueFor(t, b, []string{"company-a"}, []string{"read_claim"})
 	closed := newTestStore(t)
 	closed.Close()
-	b.audit = audit.New(io.Discard, closed)
+	b.audit, b.home.Audit = audit.New(io.Discard, closed), audit.New(io.Discard, closed)
 
 	rec := post(b, "/companies/company-a/actions/read_claim", "Bearer "+token, "")
 	if want := `{"error":"cannot log the decision"}`; rec.Code != 403 || strings.TrimSpace(rec.Body.String()) != want {
@@ -118,7 +121,7 @@ func TestLogIsDown(t *testing.T) {
 	if rec := post(b, "/mandates/"+id+"/revoke", "Bearer "+danaSecret, ""); rec.Code != 200 {
 		t.Errorf("revoke: status = %d, want 200", rec.Code)
 	}
-	if revoked, err := b.db.IsRevoked("dana", id); err != nil || !revoked {
+	if revoked, err := b.home.DB.IsRevoked("dana", id); err != nil || !revoked {
 		t.Errorf("IsRevoked = %v, %v, want true", revoked, err)
 	}
 }
@@ -133,8 +136,8 @@ func TestRevokeAnswer(t *testing.T) {
 
 func TestUnreadableRequestIsLogged(t *testing.T) {
 	b := newTestBroker(t)
-	var logged bytes.Buffer
-	b.audit = audit.New(&logged, b.db)
+	var logged logBuffer
+	b.logTo(&logged)
 
 	post(b, "/verify", "", "hello")
 	if !strings.Contains(logged.String(), `"result":"deny"`) {

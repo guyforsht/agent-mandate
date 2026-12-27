@@ -1,4 +1,4 @@
-package main
+package authority
 
 import (
 	"encoding/json"
@@ -22,16 +22,17 @@ type issueRequest struct {
 	ExpiresAt time.Time           `json:"expires_at"`
 }
 
-type issueResponse struct {
+// Issued is the answer to a person who gave a mandate.
+type Issued struct {
 	ID      string `json:"id"`
 	Mandate string `json:"mandate"`
 }
 
 // handleIssue answers POST /mandates: a person gives a mandate to an agent.
-func (b *broker) handleIssue(w http.ResponseWriter, r *http.Request) {
-	name, ok := b.identify(r)
+func (a *Authority) handleIssue(w http.ResponseWriter, r *http.Request) {
+	name, ok := a.identify(r)
 	if !ok {
-		b.refuse(w, http.StatusUnauthorized, "issue", "", "a valid personal secret is required")
+		a.refuse(w, http.StatusUnauthorized, "issue", "", "a valid personal secret is required")
 		return
 	}
 
@@ -39,19 +40,19 @@ func (b *broker) handleIssue(w http.ResponseWriter, r *http.Request) {
 	decoder := json.NewDecoder(http.MaxBytesReader(w, r.Body, web.MaxBodySize))
 	decoder.DisallowUnknownFields() // a misspelled field must not be ignored in silence
 	if err := decoder.Decode(&req); err != nil {
-		b.refuse(w, http.StatusBadRequest, "issue", name, "request is not valid JSON or has an unknown field")
+		a.refuse(w, http.StatusBadRequest, "issue", name, "request is not valid JSON or has an unknown field")
 		return
 	}
 
 	agentKey, err := mandate.ParseAgentKey(req.AgentKey)
 	if err != nil {
-		b.refuse(w, http.StatusBadRequest, "issue", name, err.Error())
+		a.refuse(w, http.StatusBadRequest, "issue", name, err.Error())
 		return
 	}
 
-	companies, err := withRules(req.Companies, b.policy)
+	companies, err := withRules(req.Companies, a.Policy)
 	if err != nil {
-		b.refuse(w, http.StatusBadRequest, "issue", name, err.Error())
+		a.refuse(w, http.StatusBadRequest, "issue", name, err.Error())
 		return
 	}
 
@@ -61,9 +62,9 @@ func (b *broker) handleIssue(w http.ResponseWriter, r *http.Request) {
 		AgentKey:  agentKey,
 		Companies: companies,
 		ExpiresAt: req.ExpiresAt,
-	}, b.privateKey)
+	}, a.Key)
 	if errors.Is(err, mandate.ErrInvalid) {
-		b.refuse(w, http.StatusBadRequest, "issue", name, err.Error())
+		a.refuse(w, http.StatusBadRequest, "issue", name, err.Error())
 		return
 	}
 	if err != nil {
@@ -72,12 +73,12 @@ func (b *broker) handleIssue(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	// A mandate that is not in the log is not handed out.
-	if err := b.audit.Issued(id, name, req.Agent); err != nil {
+	if err := a.Audit.Issued(id, name, req.Agent); err != nil {
 		log.Printf("log issue: %v", err)
 		web.WriteError(w, http.StatusInternalServerError, "could not issue the mandate")
 		return
 	}
-	web.WriteJSON(w, http.StatusCreated, issueResponse{ID: id, Mandate: token})
+	web.WriteJSON(w, http.StatusCreated, Issued{ID: id, Mandate: token})
 }
 
 // withRules adds to each action that the person chose the rule that the company has for it now. An
@@ -101,18 +102,18 @@ func withRules(chosen map[string][]string, rules policy.Policy) (mandate.Compani
 }
 
 // refuse logs and answers a request to issue or revoke that is not accepted.
-func (b *broker) refuse(w http.ResponseWriter, status int, operation, person, reason string) {
-	if err := b.audit.Refused(operation, person, reason); err != nil {
+func (a *Authority) refuse(w http.ResponseWriter, status int, operation, person, reason string) {
+	if err := a.Audit.Refused(operation, person, reason); err != nil {
 		log.Printf("log refusal: %v", err)
 	}
 	web.WriteError(w, status, reason)
 }
 
 // identify finds who sent the request, from the header "Authorization: Bearer <secret>".
-func (b *broker) identify(r *http.Request) (string, bool) {
+func (a *Authority) identify(r *http.Request) (string, bool) {
 	secret, ok := strings.CutPrefix(r.Header.Get("Authorization"), "Bearer ")
 	if !ok {
 		return "", false
 	}
-	return b.people.Identify(secret)
+	return a.People.Identify(secret)
 }

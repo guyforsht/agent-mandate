@@ -1,7 +1,6 @@
 package main
 
 import (
-	"bytes"
 	"encoding/json"
 	"net/http/httptest"
 	"os"
@@ -9,7 +8,6 @@ import (
 	"strings"
 	"testing"
 
-	"agent-mandate/internal/audit"
 	"agent-mandate/internal/details"
 	"agent-mandate/internal/detect"
 	"agent-mandate/internal/person"
@@ -23,7 +21,7 @@ const (
 )
 
 // newAlertBroker is newAskingBroker with a secret for each company.
-func newAlertBroker(t *testing.T) (b *broker, id, token string) {
+func newAlertBroker(t *testing.T) (b *system, id, token string) {
 	t.Helper()
 	b, _, _, id, token = newAskingBroker(t)
 	path := filepath.Join(t.TempDir(), "companies.json")
@@ -40,7 +38,7 @@ func newAlertBroker(t *testing.T) (b *broker, id, token string) {
 	return b, id, token
 }
 
-func alertsOf(t *testing.T, b *broker, secret string) []detect.Alert {
+func alertsOf(t *testing.T, b *system, secret string) []detect.Alert {
 	t.Helper()
 	rec := get(b, "/alerts", "Bearer "+secret)
 	if rec.Code != 200 {
@@ -54,7 +52,7 @@ func alertsOf(t *testing.T, b *broker, secret string) []detect.Alert {
 }
 
 // stolen sends a request with a real mandate and no signature, as a thief would.
-func stolen(b *broker, path, token string) {
+func stolen(b *system, path, token string) {
 	req := httptest.NewRequest("POST", path, nil)
 	req.Header.Set("Authorization", "Bearer "+token)
 	b.routes().ServeHTTP(httptest.NewRecorder(), req)
@@ -104,17 +102,17 @@ func TestThiefCannotFrameTheAgent(t *testing.T) {
 func TestAlertManyDenials(t *testing.T) {
 	tests := []struct {
 		name, path, body, reason string
-		prepare                  func(b *broker, id, token string)
+		prepare                  func(b *system, id, token string)
 	}{
 		{name: "action not in the mandate", path: "/companies/company-a/actions/delete_everything", reason: "action not allowed"},
 		{name: "revoked", path: readPath, reason: "mandate revoked",
-			prepare: func(b *broker, id, _ string) { b.db.Revoke("dana", id) }},
+			prepare: func(b *system, id, _ string) { b.home.DB.Revoke("dana", id) }},
 		{name: "denied by the policy", path: readPath, reason: "denied by the policy",
-			prepare: func(b *broker, _, _ string) {
+			prepare: func(b *system, _, _ string) {
 				b.policy = policy.Policy{"company-a": {"read_claim": policy.Deny}}
 			}},
 		{name: "not in the policy", path: readPath, reason: "action is not in the policy",
-			prepare: func(b *broker, _, _ string) {
+			prepare: func(b *system, _, _ string) {
 				b.policy = policy.Policy{"company-a": {"cancel_policy": policy.Allow}}
 			}},
 		{name: "extra details", path: readPath, body: `{"policy":"cancelled"}`, reason: "this action has no details"},
@@ -123,7 +121,7 @@ func TestAlertManyDenials(t *testing.T) {
 		{name: "no JSON", path: addressPath, body: `{`, reason: "the details are not valid JSON"},
 		{name: "too long", path: addressPath, body: `{"address":"` + strings.Repeat("x", details.Max) + `"}`, reason: "too long"},
 		{name: "asks again after a no", path: cancelPath, reason: "the person refused",
-			prepare: func(b *broker, _, token string) {
+			prepare: func(b *system, _, token string) {
 				var asked waitingResponse
 				json.Unmarshal(post(b, cancelPath, "Bearer "+token, "").Body.Bytes(), &asked)
 				post(b, "/approvals/"+asked.Request+"/refuse", "Bearer "+danaSecret, "")
@@ -185,8 +183,8 @@ func TestCompanySeesOnlyItsOwnAlerts(t *testing.T) {
 
 func TestWhoMayReadAlerts(t *testing.T) {
 	b, _, token := newAlertBroker(t)
-	var logged bytes.Buffer
-	b.audit = audit.New(&logged, b.db)
+	var logged logBuffer
+	b.logTo(&logged)
 	for name, authorization := range map[string]string{
 		"nobody": "", "empty secret": "Bearer ", "wrong secret": "Bearer x",
 		"a person": "Bearer " + danaSecret, "an agent": "Bearer " + token,

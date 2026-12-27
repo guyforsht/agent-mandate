@@ -39,23 +39,26 @@ Ask me before you:
 ## Architecture
 
 ```
-person --(issue / revoke / approve)--> broker
+person --(issue / revoke / approve)--> authority
 agent  --(request + mandate + proof)--> broker --(only if allowed)--> company-a or company-b
+broker --(revoked? ask the person)--> authority --(signed approval)--> broker
 ```
 
 | Path | What is in it |
 | --- | --- |
 | `internal/mandate/` | The core: issue, sign, verify and decide. `Check` runs every check on a request |
 | `internal/proof/` | The agent's signature on one request. Used by the broker and by `agentsign` |
-| `internal/approval/` | The signed yes of a person to one request. Nothing uses it yet |
-| `internal/details/` | Which details each action needs |
-| `internal/web/` | HTTP code that more than one service can use |
+| `internal/approval/` | The signed yes of a person to one request |
+| `internal/authority/` | The handlers of the authority: issue, revoke, ask the person. The only package that signs for people |
+| `internal/link/` | What the broker and the authority send each other |
+| `internal/details/`, `internal/web/` | Which details an action needs, and HTTP code that both services use |
 | `internal/keyfile/` | Creates and loads the keys |
 | `internal/policy/`, `policy.json` | The rules of each company, and how they combine with a mandate |
 | `internal/store/`, `internal/audit/` | SQLite (revokes, approvals and events), and the audit log |
 | `internal/person/` | Recognizes a person by their secret |
 | `internal/detect/` | Finds signs of an attack in the log. It only reports, and never blocks |
-| `cmd/broker/` | The HTTP service: `POST /mandates`, `/mandates/{id}/revoke`, `/verify`, `/companies/{company}/actions/{action}`, `/approvals/{id}/approve` or `/refuse`, and `GET /approvals`, `/alerts` |
+| `cmd/authority/` | The person's side, with the signing key. For people: `POST /mandates`, `/mandates/{id}/revoke`, `/approvals/{id}/approve` or `/refuse`, and `GET /approvals`. For brokers, on another port: `POST /revocations`, `/questions` |
+| `cmd/broker/` | The guard, with only the public key: `POST /verify`, `/companies/{company}/actions/{action}`, `/approvals`, and `GET /alerts` |
 | `cmd/company/` | One program, run twice as two fake insurance companies |
 | `cmd/agentsign/` | Runs next to an agent and signs its requests, because Python has no Ed25519 |
 | `agents/` | Python agents: a scripted one, and one that uses Gemini |
@@ -66,8 +69,8 @@ agent  --(request + mandate + proof)--> broker --(only if allowed)--> company-a 
   or on the agent behaving well.
 - A mandate is a JWT signed with Ed25519. Its fields are in `internal/mandate/mandate.go`.
 - The company actions are `read_claim`, `update_address` and `cancel_policy`. The list is written
-  separately in the broker, `policy.json`, the company, the Gemini agent and the lab, so a new action
-  must be added in each. In the broker it is in `internal/mandate/issue.go` and `internal/details/details.go`.
+  separately in the Go code, `policy.json`, the company, the Gemini agent and the lab, so a new action
+  must be added in each. In the Go code it is in `internal/mandate/issue.go` and `internal/details/details.go`.
 
 ## Decisions: allow, needs approval, deny
 
@@ -83,7 +86,7 @@ The mandate and `policy.json` are both checked, and the stricter answer wins. Th
 separate rules for each company. A company or an action that is not in the policy is denied. A mandate cannot skip the approval step. A missing or damaged policy file
 stops the broker from starting.
 
-An approved request is sent by the broker, exactly as the person saw it, once. No answer within an
+The authority signs the approval, and the broker sends the request, exactly as the person saw it, once. No answer within an
 hour is a no.
 
 ## Security rules that must always hold
@@ -100,7 +103,9 @@ hour is a no.
 - The customer is taken from the verified mandate, never from what the agent wrote.
 - Issuing, revoking and approving need the person's credential, which the agent must never have.
   An agent can never approve its own request.
-- The agent never has the broker's signing key, and the model never sees the mandate or the agent's key.
+- The broker never has the signing key. Only the authority signs, and it checks a question of the broker again.
+- Every signed text has a type with a version, and only the expected type is accepted.
+- The agent never has the signing key, and the model never sees the mandate or the agent's key.
 - Companies are reachable only from the broker.
 - A company sees only its own alerts, and never who the person is.
 - Agent containers stay locked down: non-root user, read-only filesystem, no capabilities,
