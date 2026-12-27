@@ -13,6 +13,10 @@ it, and one revoke stops the agent at every company.
 "The guard" in the picture is called the **broker** in the code. The decisions are made in plain code and never by
 a model. When something cannot be checked, the answer is no.
 
+The guard serves two sides: it protects the company, and it holds the agent to what the person allowed. Here one broker
+stands in front of both companies and also issues the mandates. In a real product each company would run its own guard,
+which could check a mandate but not make one. See [docs/design.md](docs/design.md).
+
 This is a learning and portfolio project, not a product. Similar protocols and products already
 exist. Every company and customer in it is invented, and the companies here are plain programs without an agent.
 
@@ -28,9 +32,10 @@ exist. Every company and customer in it is invented, and the companies here are 
 - **Tells a company about signs of an attack.** For example, a mandate that was used without the key of its agent. Each company
   sees only what happened at its own door.
 
-![The broker asks the person to approve a cancelled policy, and warns that there is an open claim](docs/images/approval.png)
+![Dana asks her agent to cancel a policy. The broker finds an open claim and asks her first, and she refuses](docs/images/demo.gif)
 
-*The question in the lab, a local page for experiments. The data is invented, and a fake model played the agent.*
+*26 seconds in the lab, a local page for experiments. The broker and the companies are the real programs. The data is
+invented, and a fake model plays the agent.*
 
 ## What I learned from attacking it
 
@@ -107,7 +112,7 @@ request to the company itself. No answer within an hour means no.
 
 A mandate is a JWT signed with Ed25519. It says who gave it, to which agent, which actions at each
 company, and until when. The broker adds the rule that the company has for each action at that moment, so a company that
-becomes less strict later does not change what the person agreed to. A stricter rule works at once. It also has the public key of the agent. The agent signs every
+becomes less strict later does not change what the person agreed to. A stricter rule works at once. The mandate also has the public key of the agent. The agent signs every
 request with its private key, so a copy of the mandate alone is useless. The companies know three actions: `read_claim`,
 `update_address` and `cancel_policy`.
 
@@ -216,6 +221,7 @@ The reasons and the price of each decision are in [docs/decisions.md](docs/decis
 - [x] Kubernetes on minikube, to demonstrate isolation
 - [x] A policy file, and approval by the person for some actions
 - [x] A key for each agent, so that a stolen mandate alone does not work
+- [x] Alerts for a company about signs of an attack
 - [x] Seven attempts to break it, and later attacks and experiments, with the results in [docs/findings.md](docs/findings.md)
 
 ## Where things are
