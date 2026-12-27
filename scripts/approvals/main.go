@@ -1,5 +1,5 @@
-// Command approvals shows a person the requests that wait for their approval, and sends their
-// answers to the authority. Leave it open in a terminal, in the project folder:
+// Command approvals shows a person the requests that wait for their approval, and what their agents tried and was
+// blocked, and sends the answers to the authority. Leave it open in a terminal, in the project folder:
 //
 //	go run ./scripts/approvals dana
 //
@@ -38,6 +38,27 @@ type request struct {
 	ExpiresAt time.Time `json:"expires_at"`
 }
 
+// tried is one action that was tried at one company.
+type tried struct {
+	Company string `json:"company"`
+	Action  string `json:"action"`
+	Count   int    `json:"count"`
+}
+
+// report tells what was blocked, as GET /reports returns it. With a mandate it is about someone who used this
+// mandate without the key of the agent, and otherwise about the agent itself.
+type report struct {
+	Agent   string    `json:"agent"`
+	Mandate string    `json:"mandate"`
+	Blocked []tried   `json:"blocked"`
+	Allowed []tried   `json:"allowed"`
+	First   time.Time `json:"first"`
+	Seen    int64     `json:"seen"`
+}
+
+// name is the same for every version of one report.
+func (r report) name() string { return r.Agent + "\n" + r.Mandate }
+
 var errSecret = errors.New("the authority does not accept this secret")
 
 // client talks to the authority as one person.
@@ -46,8 +67,8 @@ type client struct {
 	http              *http.Client
 }
 
-func (c *client) call(method, path string) (int, []byte, error) {
-	req, err := http.NewRequest(method, c.authority+path, nil)
+func (c *client) call(method, path, content string) (int, []byte, error) {
+	req, err := http.NewRequest(method, c.authority+path, strings.NewReader(content))
 	if err != nil {
 		return 0, nil, err
 	}
@@ -64,16 +85,89 @@ func (c *client) call(method, path string) (int, []byte, error) {
 	return resp.StatusCode, body, err
 }
 
-func (c *client) waiting() ([]request, error) {
-	status, body, err := c.call(http.MethodGet, "/approvals")
+func (c *client) waiting() (list []request, err error) {
+	err = c.read("/approvals", &list)
+	return list, err
+}
+
+func (c *client) reports() (list []report, err error) {
+	err = c.read("/reports", &list)
+	return list, err
+}
+
+// read gets a list from the authority.
+func (c *client) read(path string, list any) error {
+	status, body, err := c.call(http.MethodGet, path, "")
 	if err != nil {
-		return nil, err
+		return err
 	}
 	if status != http.StatusOK {
-		return nil, fmt.Errorf("the authority answered %d", status)
+		return fmt.Errorf("the authority answered %d", status)
 	}
-	var list []request
-	return list, json.Unmarshal(body, &list)
+	return json.Unmarshal(body, list)
+}
+
+// closeReport says that the person knows about it. Nothing else changes.
+func (c *client) closeReport(r report) string {
+	answer := map[string]any{"agent": r.Agent, "seen": r.Seen}
+	if r.Mandate != "" {
+		answer = map[string]any{"mandate": r.Mandate, "seen": r.Seen}
+	}
+	content, _ := json.Marshal(answer) // text and a number always work
+	status, body, err := c.call(http.MethodPost, "/reports/close", string(content))
+	switch {
+	case err != nil:
+		return "No answer from the authority, so the report may still be open: " + err.Error()
+	case status == http.StatusNotFound:
+		return "Something was added since you saw it, so it is shown again."
+	case status != http.StatusOK:
+		return fmt.Sprintf("NOT DONE (%d): %s", status, printable(string(body)))
+	default:
+		return "Closed. What was blocked stays blocked."
+	}
+}
+
+// revokeReport revokes the mandate of the report, or every mandate of its agent. It returns what to do next.
+func (c *client) revokeReport(r report) string {
+	answer := map[string]string{"agent": r.Agent}
+	if r.Mandate != "" {
+		answer = map[string]string{"mandate": r.Mandate}
+	}
+	content, _ := json.Marshal(answer)
+	status, body, err := c.call(http.MethodPost, "/reports/revoke", string(content))
+	if err != nil {
+		return "No answer from the authority. The mandates MAY STILL WORK: " + err.Error()
+	}
+	if status != http.StatusOK {
+		return fmt.Sprintf("NOT DONE (%d): %s", status, printable(string(body)))
+	}
+	var done struct {
+		Revoked int     `json:"revoked"`
+		Allowed []tried `json:"allowed"`
+	}
+	if err := json.Unmarshal(body, &done); err != nil {
+		return "The answer of the authority is not clear. The mandates MAY STILL WORK: " + err.Error()
+	}
+	if r.Mandate != "" {
+		return "Revoked at every company. The key of the agent was not used, so a new mandate for the same agent is enough.\n" +
+			"Find out how the mandate was copied before you give a new one."
+	}
+	return fmt.Sprintf("1. Done: %d mandates of this agent were revoked at every company.\n"+
+		"2. Check at the companies what was allowed without asking you:\n%s"+
+		"3. If you still want an agent, give it a new name and a new key (go run ./scripts/addagent NEW-NAME),\n"+
+		"   and a mandate with fewer actions.", done.Revoked, list(done.Allowed))
+}
+
+// list writes one line for each action.
+func list(all []tried) string {
+	var b strings.Builder
+	for _, t := range all {
+		fmt.Fprintf(&b, "  - %s at %s, %d times\n", printable(t.Action), printable(t.Company), t.Count)
+	}
+	if len(all) == 0 {
+		return "  - nothing\n"
+	}
+	return b.String()
 }
 
 // answer sends a yes or a no, and returns a line that tells the person what happened.
@@ -82,7 +176,7 @@ func (c *client) answer(r request, yes bool) string {
 	if yes {
 		operation = "approve"
 	}
-	status, body, err := c.call(http.MethodPost, "/approvals/"+url.PathEscape(r.ID)+"/"+operation)
+	status, body, err := c.call(http.MethodPost, "/approvals/"+url.PathEscape(r.ID)+"/"+operation, "")
 	switch {
 	case err != nil:
 		// Not "failed": the authority may have received the answer.
@@ -110,6 +204,16 @@ func printable(text string) string {
 	return b.String()
 }
 
+// notifyAgain is how long a report stays silent after a notification. Whoever sends many requests must not teach the
+// person to ignore them.
+const notifyAgain = time.Hour
+
+// told is the last notification about one report.
+type told struct {
+	at   time.Time
+	seen int64
+}
+
 // session is what the person sees now.
 type session struct {
 	client  *client
@@ -118,19 +222,25 @@ type session struct {
 	lines   <-chan string   // what the person types
 	seen    map[string]bool // requests that already got a notification
 	current *request        // the question on the screen, if any
+	report  *report         // or the report on the screen. Never both
+	told    map[string]told // the reports that already got a notification
 	down    bool
 }
 
-// refresh asks the authority what is waiting, notifies about new requests, and shows the oldest
-// one if there is no question on the screen.
+// refresh asks the authority what is waiting and what was blocked, notifies about what is new, and shows one thing if
+// there is nothing on the screen. A question comes before a report, because it ends after an hour.
 func (s *session) refresh() error {
 	list, err := s.client.waiting()
+	var reports []report
+	if err == nil {
+		reports, err = s.client.reports()
+	}
 	if errors.Is(err, errSecret) {
 		return err // asking again would only fill the log of the authority
 	}
 	if err != nil {
 		if !s.down {
-			fmt.Fprintln(s.out, "\nCannot read the requests, trying again:", err)
+			fmt.Fprintln(s.out, "\nCannot read the requests and reports, trying again:", err)
 		}
 		s.down = true
 		return nil
@@ -149,17 +259,74 @@ func (s *session) refresh() error {
 		fmt.Fprintln(s.out, "\nThis request no longer waits. It expired, or its mandate was revoked.")
 		s.current = nil
 	}
-	if s.current == nil && len(list) > 0 {
+	s.tell(reports, time.Now())
+	switch {
+	case s.current != nil || s.report != nil:
+	case len(list) > 0:
 		s.show(list[0])
+	case len(reports) > 0:
+		s.showReport(reports[0])
 	}
 	return nil
 }
 
-func (s *session) show(r request) {
-	// Something typed before the question appeared is not an answer to it.
+// tell notifies about each report that is new or changed, but at most once an hour for each.
+func (s *session) tell(reports []report, now time.Time) {
+	for _, r := range reports {
+		last, found := s.told[r.name()]
+		if found && (last.seen == r.Seen || now.Sub(last.at) < notifyAgain) {
+			continue
+		}
+		if s.told == nil {
+			s.told = map[string]told{}
+		}
+		s.told[r.name()] = told{now, r.Seen}
+		text := "Your agent " + r.Agent + " was blocked. Did you ask for it?"
+		if r.Mandate != "" {
+			text = "Someone tried to use a mandate of " + r.Agent
+		}
+		s.notify(printable(text))
+	}
+}
+
+func (s *session) showReport(r report) {
+	s.drain()
+	s.report = &r
+	since := r.First.Local().Format("2 Jan 15:04")
+	if r.Mandate != "" {
+		fmt.Fprintf(s.out, "\n--- Someone tried to use your mandate ---\n"+
+			"Mandate: %s\nAgent:   %s\nAt:      %s\nSince:   %s\n"+
+			"They had a copy of the mandate and not the key of the agent, so they were blocked. It may not be your agent.\n"+
+			"Type revoke to stop this mandate (recommended), or keep to close this report: ",
+			printable(r.Mandate), printable(r.Agent), companies(r.Blocked), since)
+		return
+	}
+	fmt.Fprintf(s.out, "\n--- Your agent tried something that was blocked ---\n"+
+		"Agent: %s\nSince: %s\nBlocked:\n%sAllowed without asking you, according to the companies:\n%s"+
+		"Did you ask for this?\n"+
+		"  yes: closes this report. What was blocked stays blocked.\n"+
+		"  no:  revokes EVERY mandate of this agent, at every company.\n"+
+		"Type yes or no: ",
+		printable(r.Agent), since, list(r.Blocked), list(r.Allowed))
+}
+
+func companies(all []tried) string {
+	var names []string
+	for _, t := range all {
+		names = append(names, printable(t.Company))
+	}
+	return strings.Join(names, ", ")
+}
+
+// drain forgets what was typed before something appeared, because it is not an answer to it.
+func (s *session) drain() {
 	for len(s.lines) > 0 {
 		<-s.lines
 	}
+}
+
+func (s *session) show(r request) {
+	s.drain()
 	s.current = &r
 	details := printable(r.Details)
 	if details == "" {
@@ -198,8 +365,31 @@ func quote(text string) string {
 	return b.String()
 }
 
-// typed handles one line from the person. Only the whole words yes and no are an answer.
+// typedReport handles an answer to a report. A report about a stranger has other words, because there a "yes" to
+// revoke would be the opposite of the "yes" above.
+func (s *session) typedReport(word string) {
+	know, stop := "yes", "no"
+	if s.report.Mandate != "" {
+		know, stop = "keep", "revoke"
+	}
+	switch word {
+	case know:
+		fmt.Fprintln(s.out, s.client.closeReport(*s.report))
+	case stop:
+		fmt.Fprintln(s.out, s.client.revokeReport(*s.report))
+	default:
+		fmt.Fprintf(s.out, "Please type %s or %s: ", know, stop)
+		return
+	}
+	s.report = nil
+}
+
+// typed handles one line from the person. Only whole words are an answer.
 func (s *session) typed(line string) {
+	if s.report != nil {
+		s.typedReport(strings.ToLower(strings.TrimSpace(line)))
+		return
+	}
 	if s.current == nil {
 		return
 	}
@@ -215,7 +405,7 @@ func (s *session) typed(line string) {
 	s.current = nil
 }
 
-// run works until the input ends or the broker does not accept the secret.
+// run works until the input ends or the authority does not accept the secret.
 func (s *session) run(every time.Duration) error {
 	ticker := time.NewTicker(every)
 	defer ticker.Stop()
@@ -253,7 +443,7 @@ func notifyPerson(text string) {
 		return
 	}
 	err := exec.Command("osascript", "-e", "on run argv",
-		"-e", `display notification (item 1 of argv) with title "Approval needed" sound name "Glass"`,
+		"-e", `display notification (item 1 of argv) with title "Sayag" sound name "Glass"`,
 		"-e", "end run", text).Run()
 	if err != nil {
 		log.Printf("could not show a notification: %v", err)
@@ -276,7 +466,7 @@ func main() {
 		client: &client{strings.TrimRight(authority, "/"), strings.TrimSpace(string(secret)), &http.Client{Timeout: 20 * time.Second}},
 		out:    os.Stdout, notify: notifyPerson, lines: readLines(os.Stdin), seen: map[string]bool{},
 	}
-	fmt.Println("Waiting for requests that need your approval. Stop with Ctrl+C.")
+	fmt.Println("Waiting for requests that need your approval, and for reports about blocked requests. Stop with Ctrl+C.")
 	if err := s.run(pollEvery); err != nil {
 		log.Fatal(err)
 	}
