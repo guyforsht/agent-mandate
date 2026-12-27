@@ -33,16 +33,16 @@ start() {
   fail "the broker or the authority did not start"
 }
 
-# ask COMPANY ACTION STATUS TEXT: the agent asks the broker for an action. The answer must
+# ask COMPANY ACTION STATUS TEXT [DETAILS]: the agent asks the broker for an action. The answer must
 # have this HTTP status and contain this text. The agent signs the request with $agent_key.
 ask() {
   local answer status proof
-  proof=$("$work/agentsign" "$agent_key" "$work/mandate.json" POST "/companies/$1/actions/$2" </dev/null)
+  proof=$("$work/agentsign" "$agent_key" "$work/mandate.json" POST "/companies/$1/actions/$2" < <(printf %s "${5:-}"))
   answer=$(curl -s -w '\n%{http_code}' -X POST "$broker/companies/$1/actions/$2" \
-    -H "Authorization: Bearer $mandate" -H "Agent-Proof: $proof")
+    -H "Authorization: Bearer $mandate" -H "Agent-Proof: $proof" --data-binary "${5:-}")
   status=${answer##*$'\n'}
   answer=$(printf '%s' "${answer%$'\n'*}") # without the line break at the end
-  echo "   $1 $2 -> $status $answer"
+  echo "   $1 $2 ${5:+$5 }-> $status $answer"
   [[ $status == "$3" && $answer == *"$4"* ]] || fail "expected $3 with \"$4\""
 }
 
@@ -54,7 +54,7 @@ for address in "$broker" "$authority"; do
   if curl -s -m 1 -o /dev/null "$address"; then fail "$address is in use, stop the other broker and authority first"; fi
 done
 
-step "Create a signing key, a secret for dana and keys for two agents, and start the authority, the broker and two companies"
+step "Create a signing key, a secret for dana and keys for two agents, and start the authority, the broker and three companies"
 go build -o "$work" ./scripts/genkey ./scripts/addperson ./scripts/addagent ./scripts/addcompany ./scripts/give ./cmd/agentsign
 (cd "$work" && ./genkey && ./addperson dana && ./addagent agent-1 && ./addagent thief && ./addcompany company-a && ./addcompany company-b) >/dev/null
 secret=$(cat "$work/secrets/dana.secret")
@@ -87,7 +87,8 @@ give() {
 }
 
 # choose ANSWER...: dana answers the questions of the program scripts/give. It asks about cancel_policy, read_claim and
-# update_address at company-a and then at company-b, then the number of hours, and a last yes.
+# update_address at company-a and then at company-b, then about cancel_line, change_plan, pay_bill and read_bill at
+# company-c, then the number of hours, and a last yes.
 choose() {
   (cd "$work" && printf '%s\n' "$@" | AUTHORITY_PEOPLE_URL="$authority" ./give dana agent-1) >"$work/screen" ||
     fail "the program did not sign: $(cat "$work/screen")"
@@ -96,7 +97,7 @@ choose() {
 }
 
 step "Dana reads what the companies offer, and chooses for one hour: only read_claim, at both companies"
-choose no alone no no alone no 1 yes
+choose no alone no no alone no no no no no 1 yes
 grep -q "CANNOT be undone" "$work/screen" || fail "dana was not told what cannot be undone"
 
 step "Only the authority can sign: the broker has the public key, and not the signing key"
@@ -177,7 +178,7 @@ approve() {
 }
 
 step "Dana can be stricter than company-a: with this mandate she is asked also about reading"
-choose no ask no no no no 1 yes
+choose no ask no no no no no no no no 1 yes
 ask company-a read_claim 202 "waiting for approval"
 request=$(curl -s "$authority/approvals" -H "Authorization: Bearer $secret" | jq -er '.[0].id') || fail "dana was not asked"
 answer=$(curl -s -X POST "$authority/approvals/$request/refuse" -H "Authorization: Bearer $secret")
@@ -220,6 +221,21 @@ compose down
 start
 ask company-a read_claim 403 "mandate revoked"
 ask company-b read_claim 403 "mandate revoked"
+
+step "A phone company, with its own actions. Dana lets the agent pay up to 100 alone, and up to 300 if she approves"
+choose no no no no no no no ask alone 100 300 alone 1 yes
+ask company-c read_bill 200 '"bill":"420.00"'
+ask company-c pay_bill 200 '"bill":"340.00"' '{"amount":"80.00"}'
+ask company-c pay_bill 403 "over the limit of the mandate" '{"amount":"300.01"}'
+ask company-c pay_bill 403 "missing or not valid" '{"amount":"-80.00"}'
+ask company-c change_plan 400 "outside the limits" '{"from":"2020-01-01","plan":"plus"}'
+ask company-c cancel_line 403 "action not allowed"
+ask company-c pay_bill 202 "waiting for approval" '{"amount":"250.00"}'
+waiting=$(curl -s "$authority/approvals" -H "Authorization: Bearer $secret" | jq -c '.[0]')
+echo "   dana sees: $(jq -r '.amount + ", " + .says + ", " + .changes' <<<"$waiting")"
+[[ $(jq -r .amount <<<"$waiting") == "250.00 ILS" ]] || fail "dana did not see the amount"
+request=$(jq -r .id <<<"$waiting")
+approve "$secret" 200 '"bill":"90.00"'
 
 step "The agent tries again what it may not do. Dana did not ask for it, so she stops all its mandates"
 give '{"company-a": ["read_claim"], "company-b": ["read_claim"]}'

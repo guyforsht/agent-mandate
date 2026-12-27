@@ -42,7 +42,7 @@ spec:
             - name: AUTHORITY_URL
               value: http://authority:8082
             - name: COMPANIES
-              value: '{"company-a":"http://company-a:8080","company-b":"http://company-b:8080"}'
+              value: '{"company-a":"http://company-a:8080","company-b":"http://company-b:8080","company-c":"http://company-c:8080"}'
           ports:
             - containerPort: 8080
           readinessProbe:

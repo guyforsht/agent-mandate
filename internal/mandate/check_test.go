@@ -48,7 +48,7 @@ func TestCheck(t *testing.T) {
 		Person:    "dana",
 		Agent:     "agent-1",
 		AgentKey:  agentPublic,
-		Companies: Companies{"company-a": {"read_claim": {Allow, "m"}}, "company-b": {"read_claim": {Allow, "m"}}},
+		Companies: Companies{"company-a": {"read_claim": {Allow, "m", nil}}, "company-b": {"read_claim": {Allow, "m", nil}}},
 		ExpiresAt: time.Now().Add(time.Hour),
 	}
 	revoked := active

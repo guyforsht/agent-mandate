@@ -13,6 +13,7 @@ import (
 	"slices"
 	"time"
 
+	"agent-mandate/internal/mandate"
 	"agent-mandate/internal/proof"
 	"agent-mandate/internal/store"
 )
@@ -50,18 +51,21 @@ var kinds = map[string]Kind{
 	proof.ErrOther.Error():     NoAgentKey, // a real signature, moved to a request that the agent did not make
 
 	// All of these are decided after the signature of the agent was checked.
-	"mandate revoked":                               ManyDenials,
-	"company not allowed":                           ManyDenials,
-	"action not allowed":                            ManyDenials,
-	"action is not in the policy":                   ManyDenials,
-	"denied by the policy":                          ManyDenials,
-	"this action has no details":                    ManyDenials,
-	"the details are not valid JSON":                ManyDenials,
-	"the details are too long to approve":           ManyDenials,
-	"the details must be a JSON object":             ManyDenials,
-	"the details are not the fields of this action": ManyDenials,
-	store.ErrRefused.Error():                        ManyDenials,
-	store.ErrTooManyWaiting.Error():                 ManyDenials,
+	"mandate revoked":                                   ManyDenials,
+	"company not allowed":                               ManyDenials,
+	"action not allowed":                                ManyDenials,
+	"action is not in the policy":                       ManyDenials,
+	"denied by the policy":                              ManyDenials,
+	"this action has no details":                        ManyDenials,
+	"the details are not valid JSON":                    ManyDenials,
+	"the details are too long to approve":               ManyDenials,
+	"the details must be a JSON object":                 ManyDenials,
+	"the details are not the fields of this action":     ManyDenials,
+	"the details are outside the limits of this action": ManyDenials,
+	mandate.NoAmount:                                    ManyDenials,
+	mandate.OverLimit:                                   ManyDenials,
+	store.ErrRefused.Error():                            ManyDenials,
+	store.ErrTooManyWaiting.Error():                     ManyDenials,
 }
 
 // KindOf returns what a reason in the log is a sign of, and false if it says nothing about an agent or a thief.

@@ -338,3 +338,22 @@ the list at `GET /forms`. A mandate now holds a rule and a fingerprint (SHA-256)
 
 We did not keep the full text in the mandate. It would show what was signed without the old form, but the mandate goes with every request, and with many actions
 it becomes long.
+
+## Amounts, choices and dates, and a limit for each payment
+
+A rule was only about the name of an action, so a person could say "may pay" and not "may pay up to 100". Now a form can have fields of money, a choice and a
+date, and a mandate has two limits for a payment: `alone`, and `most` after a yes.
+
+- **An amount is a text such as `"49.90"`,** with exactly two digits after the dot. A number with a fraction can be rounded in two ways by two programs. We did not use whole agorot,
+  because an agent that means 100 shekels and writes 100 would pay one shekel, and a person reads `250.00` more easily. Price: an agent that sends `50` or a number is denied.
+- **The form has the currency, and the agent never sends it.** Price: only currencies with 100 small units, for now ILS, EUR and USD.
+- **One field of money for each action,** so that it is clear what the limit is about. Price: a payment with a separate tip is not possible.
+- **A mandate without a limit cannot pay.** A missing limit is a no, and not "without a limit". This is also why the type is `mandate.3`: an older broker would not
+  read the limit. Price: old mandates stop working.
+- **`max` is not in the fingerprint,** and the values of a choice and the days are. A lower max wins by itself, and a higher one does not matter, because the mandate has its own.
+  For a choice and a date the mandate has no limit of its own yet, so a longer list must be a new agreement.
+- **A date is compared in UTC** at the broker and at the authority. Price: in the first hours after midnight in Israel, yesterday is still accepted and the last day is not yet.
+- **The limit is for each payment and nothing counts them.** The program that gives a mandate says so before the last yes. A total needs a count that two requests at the same moment cannot
+  pass together, so it is a separate step.
+- **The phone company is another program, `cmd/phone`,** and not more code in the insurance one. Price: some lines appear twice. The Gemini agent and the lab do not know it, so that
+  new runs can be compared with old ones.

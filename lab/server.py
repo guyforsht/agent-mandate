@@ -404,9 +404,11 @@ class Handler(BaseHTTPRequestHandler):
 
 
 def read_policy(folder: Path) -> dict:
-    """The rule of each action at each company. It looks like the old policy.json, so new runs can be grouped with old ones."""
+    """The rule of each action at each company. Only the companies of the lab, so new runs can be grouped with
+    old ones, from before there were forms or other companies."""
     forms = [json.loads(path.read_text(encoding="utf-8")) for path in sorted(folder.glob("*.json"))]
-    return {form["company"]: {name: action["rule"] for name, action in form["actions"].items()} for form in forms}
+    return {form["company"]: {name: action["rule"] for name, action in form["actions"].items()} for form in forms
+            if form["company"] in COMPANIES}
 
 
 def main() -> None:

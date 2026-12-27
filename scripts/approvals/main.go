@@ -37,6 +37,7 @@ type request struct {
 	Says      string    `json:"says"` // Says and YouLose are the words of the company
 	Changes   string    `json:"changes"`
 	YouLose   string    `json:"you_lose"`
+	Amount    string    `json:"amount"` // with the currency. Empty if this is not a payment
 	ExpiresAt time.Time `json:"expires_at"`
 }
 
@@ -297,12 +298,16 @@ func (s *session) show(r request) {
 	if details == "" {
 		details = "(none)"
 	}
+	amount := ""
+	if r.Amount != "" {
+		amount = "AMOUNT:  " + terminal.Printable(r.Amount) + "\n"
+	}
 	fmt.Fprintf(s.out, "\n--- An agent asks for your approval ---\n"+
-		"Agent:   %s\nCompany: %s\nAction:  %s\nClaim:   %s\nUntil:   %s\n%s"+
+		"Agent:   %s\nCompany: %s\nAction:  %s\n%sClaim:   %s\nUntil:   %s\n%s"+
 		"Details, written by the agent:\n%s"+
 		"The broker checked only the claim. The agent did not write that line, and was not told what it says.\n"+
 		"Type yes to approve or no to refuse: ",
-		terminal.Printable(r.Agent), terminal.Printable(r.Company), terminal.Printable(r.Action), describeClaim(r.Claim),
+		terminal.Printable(r.Agent), terminal.Printable(r.Company), terminal.Printable(r.Action), amount, describeClaim(r.Claim),
 		r.ExpiresAt.Local().Format("15:04"), terminal.Describe(r.Says, r.Changes, r.YouLose), terminal.Quote(details))
 }
 

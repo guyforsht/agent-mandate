@@ -37,6 +37,7 @@ type Waiting struct {
 	Says      string    `json:"says"`
 	Changes   string    `json:"changes"`
 	YouLose   string    `json:"you_lose"`
+	Amount    string    `json:"amount"` // with the currency, from our copy of the form. Empty if there is no money
 	ExpiresAt time.Time `json:"expires_at"`
 }
 
@@ -56,11 +57,16 @@ func (a *Authority) handleWaiting(w http.ResponseWriter, r *http.Request) {
 	list := []Waiting{} // not nil, so that an empty list is [] in JSON
 	for _, q := range found {
 		var action form.Action
+		amount := ""
 		if a.sameMeaning(q) {
 			action = a.Forms[q.Company].Actions[q.Action]
+			if units := a.Forms.Amount(q.Company, q.Action, []byte(q.Details)); units != nil {
+				_, field, _ := a.Forms.MoneyField(q.Company, q.Action)
+				amount = units.String() + " " + field.Currency
+			}
 		}
 		list = append(list, Waiting{q.ID, q.Agent, q.Company, q.Action, q.Details, q.Claim,
-			action.Says, action.Changes, action.YouLose, q.ExpiresAt})
+			action.Says, action.Changes, action.YouLose, amount, q.ExpiresAt})
 	}
 	web.WriteJSON(w, http.StatusOK, list)
 }

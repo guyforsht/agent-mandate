@@ -157,10 +157,22 @@ enforces it. There is one file for each company, in `companies/`. This is `compa
 | Field | For whom | Today |
 | --- | --- | --- |
 | The name of an action, and `rule` | The guard | Enforced |
-| `fields`, the details of the action | The guard, which denies anything else | Enforced. The only type is `text`, and an action with free text cannot be `allow` |
+| `fields`, the details of the action | The guard, which denies anything else | Enforced. The types are in the table below |
 | `has_claims` | The guard, which then looks for an open claim before the person is asked | Enforced |
 | `says`, `changes` and `you_lose` | The person, when they choose and again when they approve | Shown in both, as a quote. The mandate holds a fingerprint of them |
 | `version` | People who compare two forms | Checked when the file is read. Nothing depends on it, because a company could forget to raise it |
+
+A company chooses the names of its actions and fields, and picks each type from a short list. So the guard can check a company that it never saw before:
+
+| Type | What the form says | What the guard accepts | What the person can choose |
+| --- | --- | --- | --- |
+| `money` | A currency, and a `max` for one request | A text such as `"49.90"`, more than zero and up to the max | How much alone, and how much after a yes |
+| `choice` | The values | One of them | Nothing yet |
+| `date` | `within_days` | A real day, from today until this number of days. Days are counted in UTC | Nothing yet |
+| `text` | Nothing | Any text | Nothing. No code can check what it means, so the action cannot be `allow` |
+
+The phone company, `company-c`, is the test of this idea. It has other actions and other fields, and adding it needed a form, a program that plays the company and
+settings. The code of the broker and the authority did not change.
 
 A form that is missing, or has a mistake, stops the broker and the authority from starting. We still write the forms ourselves. A form that
 the company signs is an idea.
@@ -178,17 +190,21 @@ An example, for one person and two companies:
 | Read a claim, company-b | allow | ask me | The person is asked each time |
 | Cancel a policy, company-a | ask | ask me. `alone` is not offered | The person is asked each time |
 | Cancel a policy, company-b | ask | no | Denied, and the person is not asked |
+| Pay a bill, company-c | allow, up to 500 | alone up to 100, and up to 300 after a yes | 80 is done at once, 250 is asked, and 301 is denied |
 | Anything that is not in a form | nothing | cannot be chosen | Denied |
 
-**One mandate says all of this.** It holds the actions of each company, so one revoke stops them all. For each action it has two things:
+**One mandate says all of this.** It holds the actions of each company, so one revoke stops them all. For each action it has two things, and a payment has a third:
 
 ```json
-{"companies": {"company-a": {"cancel_policy": {"rule": "ask", "meaning": "a fingerprint"}}}}
+{"companies": {"company-a": {"cancel_policy": {"rule": "ask", "meaning": "a fingerprint"}},
+               "company-c": {"pay_bill": {"rule": "allow", "meaning": "a fingerprint", "limit": {"alone": "100.00", "most": "300.00"}}}}}
 ```
 
 `rule` is the choice of the person. `meaning` is a fingerprint of the text that they read: what the action does, whether it can be undone,
 what is lost, and what the agent fills in. The guard makes the same fingerprint from its own copy of the form. If they are different, the company
 changed the action after the person agreed, and the request is denied.
+
+`limit` is for **one** payment. Nothing counts the payments together yet, so an agent that may pay 100 alone can do it ten times. A total is the next step.
 
 ### Not decided yet
 
@@ -231,7 +247,7 @@ The simple principle:
 | Part | State |
 | --- | --- |
 | Issue, sign, check and revoke a mandate | `main` |
-| Two companies, SQLite, Docker Compose, Kubernetes with network rules | `main` |
+| Two insurance companies, SQLite, Docker Compose, Kubernetes with network rules | `main` |
 | A scripted agent, a Gemini agent and the lab | `main` |
 | Rules in a file, and approval by the person | `main` |
 | The status of the claim inside the approval question | `main` |
@@ -243,7 +259,8 @@ The simple principle:
 | Reports to the person about what their agent tried and was blocked | `main` |
 | A form for each company, that replaces the lists in the code, see section 3 | built |
 | A person who chooses from the form in a terminal, and a mandate that stops when the text of an action changes | built |
-| Limits, such as an amount | idea |
+| Amounts, choices and dates in a form, a limit for each payment, and a phone company | built |
+| A limit for all the payments together | idea |
 | Different actions for each company in one mandate, and a less strict rule only for new mandates | `main` |
 | Rules that a company sends by itself, a guard for each company, passkeys, HTTPS | idea |
 
@@ -306,7 +323,7 @@ agent signed. It believes only the status of the claim. When the authority sends
 used for the first time, and also the policy, the meaning of the action, the claim and the revoke again. The answer about a revoke is not signed. It is protected only by the
 private network between the two.
 
-**Every signed text has a type with a version** in its header: `mandate.2`, `approval.2` and `agent-proof.1`. The authority signs two
+**Every signed text has a type with a version** in its header: `mandate.3`, `approval.2` and `agent-proof.1`. The authority signs two
 kinds of text with one key, so without a type one could be used as the other.
 
 **The network is part of the design.** The companies do not check mandates. They do whatever they are asked
@@ -318,7 +335,7 @@ network with the broker, because in one shared network a company could act at th
 | | Today | Where it should go (idea) |
 | --- | --- | --- |
 | Which actions need approval | Each company has its own form, in `companies/`. We write both | Each company sends or signs its own rules, so nobody else can change them |
-| Where the guard stands | One broker in front of both companies. It can check a mandate but not issue one | A guard at the entrance of each company |
+| Where the guard stands | One broker in front of all the companies. It can check a mandate but not issue one | A guard at the entrance of each company |
 
 The stricter of company and mandate wins, and a company or an action without a rule is denied. So a company can ask
 for more approvals, and it can never allow what the person did not.
@@ -494,12 +511,12 @@ revokes. That is why the list of revokes is the data that must never be lost.
    results are never changed.
 5. The owner of the project approves every merge.
 
-**To add an action,** change all of these: the form in `companies/`, `cmd/company/`, `agents/gemini_agent.py` and `lab/`. The code of the
+**To add an action,** change all of these: the form in `companies/`, the program of the company (`cmd/company/` or `cmd/phone/`), and for the insurance companies also `agents/gemini_agent.py` and `lab/`. The code of the
 broker and the authority does not change, unless the action needs a new type of detail. If one is forgotten, the action fails or is not offered. It is never
 allowed by mistake.
 
 **To add a company:** its form in `companies/`, a new data file, a service and a network in `compose.yaml`, one
-entry in `COMPANIES` of the broker and in `GUARDS` of the authority, the Kubernetes files, and the list of companies in the Gemini agent and the lab.
+entry in `COMPANIES` of the broker and in `GUARDS` of the authority, and the Kubernetes files. The Gemini agent and the lab know only the two insurance companies, so that new runs can be compared with old ones.
 
 ## 11. Scaling up
 

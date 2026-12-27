@@ -181,3 +181,18 @@ func TestAgentCannotFakeALine(t *testing.T) {
 		inside = inside || strings.HasPrefix(line, "Details, written by the agent:")
 	}
 }
+
+func TestShowsTheAmount(t *testing.T) {
+	pay := cancel("one")
+	pay.Amount = "250.00 ILS"
+	s, out, _, _ := newSession(t, &fakeBroker{waiting: []request{pay}})
+	refresh(t, s)
+	if !strings.Contains(out.String(), "AMOUNT:  250.00 ILS\n") {
+		t.Errorf("no amount:\n%s", out)
+	}
+	s, out, _, _ = newSession(t, &fakeBroker{waiting: []request{cancel("one")}})
+	refresh(t, s)
+	if strings.Contains(out.String(), "AMOUNT") {
+		t.Errorf("an amount where there is none:\n%s", out)
+	}
+}

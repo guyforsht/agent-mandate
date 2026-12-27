@@ -48,7 +48,7 @@ func TestForms(t *testing.T) {
 		cancel.Rule != mandate.Ask || cancel.Meaning != b.forms.Meaning("company-a", "cancel_policy") {
 		t.Errorf("cancel_policy = %+v", cancel)
 	}
-	if len(address.Fields) != 1 || address.Fields[0] != "address" || got["company-a"]["read_claim"].Rule != mandate.Allow {
+	if len(address.Fields) != 1 || address.Fields["address"].Type != "text" || got["company-a"]["read_claim"].Rule != mandate.Allow {
 		t.Errorf("company-a = %+v", got["company-a"])
 	}
 	if _, found := got["company-b"]["cancel_policy"]; found || len(got["company-b"]) != 2 {

@@ -22,6 +22,9 @@ import (
 	"strings"
 	"time"
 
+	"agent-mandate/internal/form"
+	"agent-mandate/internal/mandate"
+	"agent-mandate/internal/money"
 	"agent-mandate/internal/terminal"
 )
 
@@ -34,18 +37,19 @@ var errNothing = errors.New("nothing was signed")
 
 // offer is one action that can be given, as GET /forms returns it.
 type offer struct {
-	Says    string   `json:"says"`
-	Changes string   `json:"changes"`
-	YouLose string   `json:"you_lose"`
-	Fields  []string `json:"fields"`
-	Rule    string   `json:"rule"`
-	Meaning string   `json:"meaning"`
+	Says    string                `json:"says"`
+	Changes string                `json:"changes"`
+	YouLose string                `json:"you_lose"`
+	Fields  map[string]form.Field `json:"fields"`
+	Rule    string                `json:"rule"`
+	Meaning string                `json:"meaning"`
 }
 
 // grant is what the person chose for one action.
 type grant struct {
-	Rule    string `json:"rule"`
-	Meaning string `json:"meaning"`
+	Rule    string         `json:"rule"`
+	Meaning string         `json:"meaning"`
+	Limit   *mandate.Limit `json:"limit,omitempty"` // only for a payment
 }
 
 // issued is a signed mandate, as the authority returns it.
@@ -84,19 +88,21 @@ func (g giver) give(agent, agentKey string) (issued, error) {
 	if err != nil {
 		return issued{}, err
 	}
+	paying := false // whether the agent can pay alone
 	expires := time.Now().Add(time.Duration(hours) * time.Hour)
 
 	fmt.Fprintf(g.out, "\n=== What you are about to sign ===\nAgent: %s\nUntil: %s\n", agent, expires.Format("2 Jan 2006 15:04"))
 	for _, company := range slices.Sorted(maps.Keys(chosen)) {
 		for _, action := range slices.Sorted(maps.Keys(chosen[company])) {
-			what := "you are asked every time"
-			if chosen[company][action].Rule == "allow" {
-				what = "ALONE, without asking you"
-			}
-			fmt.Fprintf(g.out, "  - %s at %s: %s\n", terminal.Printable(action), terminal.Printable(company), what)
+			paying = paying || chosen[company][action].Limit != nil && chosen[company][action].Rule == "allow"
+			fmt.Fprintf(g.out, "  - %s at %s: %s\n", terminal.Printable(action), terminal.Printable(company),
+				summary(chosen[company][action], forms[company][action]))
 		}
 	}
 	fmt.Fprintln(g.out, "Everything else is denied.")
+	if paying {
+		fmt.Fprintln(g.out, "WARNING: the limit is for EACH payment. Nobody counts them together, so the agent can pay many times without asking you.")
+	}
 	answer, err := g.ask("Sign it? Type yes, or no to stop: ", "yes", "no")
 	if err != nil || answer != "yes" {
 		return issued{}, errNothing
@@ -130,8 +136,8 @@ func (g giver) choose(forms map[string]map[string]offer) (map[string]map[string]
 			o := forms[company][action]
 			fmt.Fprintf(g.out, "\n--- %s at %s ---\n%s", terminal.Printable(action), terminal.Printable(company),
 				terminal.Describe(o.Says, o.Changes, o.YouLose))
-			if len(o.Fields) > 0 {
-				fmt.Fprintf(g.out, "The agent fills in: %s\n", terminal.Printable(strings.Join(o.Fields, ", ")))
+			for _, name := range slices.Sorted(maps.Keys(o.Fields)) {
+				fmt.Fprintf(g.out, "The agent fills in %s: %s\n", terminal.Printable(name), describe(o.Fields[name]))
 			}
 			rule, err := g.rule(o)
 			if err != nil {
@@ -143,7 +149,11 @@ func (g giver) choose(forms map[string]map[string]offer) (map[string]map[string]
 			if chosen[company] == nil {
 				chosen[company] = map[string]grant{}
 			}
-			chosen[company][action] = grant{rule, o.Meaning}
+			limit, err := g.limit(o, rule)
+			if err != nil {
+				return nil, err
+			}
+			chosen[company][action] = grant{rule, o.Meaning, limit}
 		}
 	}
 	return chosen, nil
@@ -161,6 +171,94 @@ func (g giver) rule(o offer) (string, error) {
 	}
 	answer, err := g.ask(question, words...)
 	return map[string]string{"alone": "allow", "ask": "ask"}[answer], err
+}
+
+// summary says in one line what the person agrees to.
+func summary(chosen grant, o offer) string {
+	alone := chosen.Rule == "allow"
+	if chosen.Limit != nil {
+		currency := terminal.Printable(o.money().Currency)
+		text := fmt.Sprintf("you are asked for each payment. More than %s %s is denied", chosen.Limit.Most, currency)
+		if alone {
+			text = fmt.Sprintf("up to %s %s for each payment ALONE, without asking you. ", chosen.Limit.Alone, currency)
+			if chosen.Limit.Most > chosen.Limit.Alone {
+				text += fmt.Sprintf("Up to %s %s you are asked. ", chosen.Limit.Most, currency)
+			}
+			text += "More is denied"
+		}
+		return text
+	}
+	if alone {
+		return "ALONE, without asking you"
+	}
+	return "you are asked every time"
+}
+
+// describe says in our words what a field accepts.
+func describe(f form.Field) string {
+	switch f.Type {
+	case "text":
+		return "free text"
+	case "money":
+		return fmt.Sprintf("money, and the company accepts at most %s %s each time", f.Max, terminal.Printable(f.Currency))
+	case "choice":
+		return "one of " + terminal.Printable(strings.Join(f.Values, ", "))
+	case "date":
+		return fmt.Sprintf("a date, from today until %d days from now", f.WithinDays)
+	default:
+		return "WARNING: something that this program does not know"
+	}
+}
+
+// money returns the field of this offer that holds an amount, or nil. The form allows only one.
+func (o offer) money() *form.Field {
+	for _, f := range o.Fields {
+		if f.Type == "money" {
+			return &f
+		}
+	}
+	return nil
+}
+
+// limit asks how much one payment may be. It returns nil if this action has no money.
+func (g giver) limit(o offer, rule string) (*mandate.Limit, error) {
+	field := o.money()
+	if field == nil {
+		return nil, nil
+	}
+	limit := &mandate.Limit{}
+	if rule == "allow" {
+		var err error
+		if limit.Alone, err = g.amount("Up to how much may it pay ALONE, each time?", 1, *field); err != nil {
+			return nil, err
+		}
+		if limit.Alone == field.Max {
+			limit.Most = field.Max
+			return limit, nil
+		}
+	}
+	most, err := g.amount("Up to how much may it pay if you approve? More than this is always denied.", max(limit.Alone, 1), *field)
+	limit.Most = most
+	return limit, err
+}
+
+// amount asks for an amount between least and the max of the company.
+func (g giver) amount(question string, least money.Amount, field form.Field) (money.Amount, error) {
+	limits := fmt.Sprintf("From %s to %s %s: ", least, field.Max, terminal.Printable(field.Currency))
+	fmt.Fprintf(g.out, "%s\n%s", question, limits)
+	for {
+		line, err := g.line()
+		if err != nil {
+			return 0, err
+		}
+		if line != "" && !strings.Contains(line, ".") {
+			line += ".00" // a person may type 100
+		}
+		if amount, err := money.Parse(line); err == nil && amount >= least && amount <= field.Max {
+			return amount, nil
+		}
+		fmt.Fprintf(g.out, "Please type an amount, such as 49.90. %s", limits)
+	}
 }
 
 func (g giver) hours() (int, error) {

@@ -54,6 +54,7 @@ func (a *Authority) handleQuestion(w http.ResponseWriter, r *http.Request) {
 	m, decision := mandate.Check(mandate.Request{
 		Request: proof.Request{Method: q.Method, URI: q.URI, Body: q.Body, Mandate: q.Mandate},
 		Proof:   q.Proof, Company: company, Action: action, Meaning: a.Forms.Meaning(company, action),
+		Amount: a.Forms.Amount(company, action, q.Body),
 	}, publicHalf(a.Key), a.DB)
 	if !decision.Allowed {
 		a.deny(w, m.ID, company, action, decision.Reason)

@@ -101,6 +101,13 @@ func (a *Authority) check(chosen mandate.Companies) error {
 			if grant.Meaning != a.Forms.Meaning(company, action) {
 				return fmt.Errorf("%q at %q is not what the person read. Read the forms again", action, company)
 			}
+			_, field, paying := a.Forms.MoneyField(company, action)
+			if paying != (grant.Limit != nil) {
+				return fmt.Errorf("%q at %q needs a limit only if it has an amount, and then always", action, company)
+			}
+			if paying && grant.Limit.Most > field.Max {
+				return fmt.Errorf("%q at %q can be at most %s %s", action, company, field.Max, field.Currency)
+			}
 		}
 	}
 	return nil
