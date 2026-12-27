@@ -3,7 +3,7 @@
 On 2026-12-26 we attacked our own system and found nine flaws ([findings.md](findings.md), attempt 8). These are the three worst.
 In all three **the check of the mandate was right, and the system around it was not.**
 
-All three are fixed. On 2026-12-27 we took each fix out again in a separate copy, and the attack worked again. The names in the first
+All three are fixed. On 2026-12-27 we took each fix out again in a separate copy, and each flaw came back. The names in the first
 row are from [CWE](https://cwe.mitre.org), a public list of kinds of weaknesses. The choice of kind is ours.
 
 | | 1. A revoke that came too late | 2. One company acts at another | 3. A database that forgot |
