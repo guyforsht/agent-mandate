@@ -219,6 +219,8 @@ file, and a lost file is one more way to fail. Price: every old mandate is denie
 request to `POST /mandates` changed, and a mandate is longer. After a company becomes less strict, the person has to
 give a new mandate to be asked less.
 
+*Changed on 2026-12-27: the person chooses the rule too, and may be stricter than the company. See "The person chooses from the form" at the end.*
+
 ## A company reads alerts about attacks on it, and the broker does not block by itself
 
 The log already had the signs of an attack, but nobody was told. Now a company can ask with `GET /alerts`, and the broker looks for
@@ -301,4 +303,27 @@ company is a new file. This replaces `policy.json`, and the rules did not change
   only a line in the log would say why.
 - **`internal/mandate` no longer knows which actions exist.** Only the authority issues, and it refuses an action that the form does not offer. Price:
   other code that calls `mandate.Issue` must check this itself.
-- **We write the forms ourselves for now,** and `says`, `changes` and `you_lose` are not shown to the person yet.
+- **We write the forms ourselves for now.** A form that the company signs is an idea.
+
+## The person chooses from the form, and agrees to a text and not to a name
+
+`scripts/give` shows every action that the companies offer, in their words, and asks about each one: alone, ask me, or no. The authority gives
+the list at `GET /forms`. A mandate now holds a rule and a fingerprint (SHA-256) for each action.
+
+- **The person can be stricter than the company, and never less strict.** The authority refuses `allow` where the company says `ask`, instead of
+  changing it in silence.
+- **The fingerprint covers what the person read:** `says`, `changes`, `you_lose` and the fields. If the company changes one of them, the broker denies this action in
+  mandates that were already signed. Before this, a company could keep the name of an action and change what it does. Price: fixing a spelling mistake in a form also
+  stops this action, until the person gives a new mandate.
+- **The rule and the version are not in the fingerprint.** The stricter rule wins anyway, so a company can become stricter without stopping mandates. And a
+  version is only a number that the company writes: it could forget to raise it.
+- **The request to `POST /mandates` must repeat the fingerprint** from `GET /forms`, so nobody can sign a text that changed a moment ago. Price: a script has to
+  read the forms first.
+- **The fingerprint is also in each question and each yes.** If the form changes while a question waits, a yes is not carried out.
+- **A denial for this reason is not a sign of an attack,** and it is not reported as something that the agent tried. The agent did nothing wrong.
+- **The question in the terminal shows the text of the company as a quote,** and `CANNOT be undone` in our words. A company can still write something
+  that is not true. The lab does not show this text yet.
+- **`mandate.2` and `approval.2`.** Price: every old mandate stops working and has to be given again.
+
+We did not keep the full text in the mandate. It would show what was signed without the old form, but the mandate goes with every request, and with many actions
+it becomes long.

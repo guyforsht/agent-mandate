@@ -61,19 +61,20 @@ broker --(revoked? ask the person)--> authority --(signed approval)--> broker
 | `internal/authority/` | The handlers of the authority: issue, revoke, ask the person. The only package that signs for people |
 | `internal/link/` | What the broker and the authority send each other |
 | `internal/web/` | HTTP code that both services use |
+| `internal/terminal/` | What the terminal programs of a person share, and how they show text of others |
 | `internal/keyfile/` | Creates and loads the keys |
 | `internal/form/`, `companies/` | The form of each company: its actions, the details of each one, and its rule |
 | `internal/policy/` | How the rules of a company combine with a mandate |
 | `internal/store/`, `internal/audit/` | SQLite (revokes, approvals, reports and events), and the audit log |
 | `internal/person/` | Recognizes a person by their secret |
 | `internal/detect/` | Finds signs of an attack in the log. It only reports, and never blocks |
-| `cmd/authority/` | The person's side, with the signing key. For people: `POST /mandates`, `/mandates/{id}/revoke`, `/approvals/{id}/approve` or `/refuse`, `GET /approvals`, and the reports about blocked requests: `GET /reports`, `POST /reports/close` or `/revoke`. For brokers, on another port: `POST /revocations`, `/questions`, `/attempts` |
+| `cmd/authority/` | The person's side, with the signing key. For people: `GET /forms`, `POST /mandates`, `/mandates/{id}/revoke`, `/approvals/{id}/approve` or `/refuse`, `GET /approvals`, and the reports about blocked requests: `GET /reports`, `POST /reports/close` or `/revoke`. For brokers, on another port: `POST /revocations`, `/questions`, `/attempts` |
 | `cmd/broker/` | The guard, with only the public key: `POST /verify`, `/companies/{company}/actions/{action}`, `/approvals`, and `GET /alerts` |
 | `cmd/company/` | One program, run twice as two fake insurance companies |
 | `cmd/agentsign/` | Runs next to an agent and signs its requests, because Python has no Ed25519 |
 | `agents/` | Python agents: a scripted one, and one that uses Gemini |
 | `lab/` | A local page for experiments. It holds a person's secret, so it is not part of the system |
-| `deploy/`, `scripts/` | Docker Compose, Kubernetes, the demo, the tools that create a key and a secret, and `approvals`, where a person answers questions and reports |
+| `deploy/`, `scripts/` | Docker Compose, Kubernetes, the demo, the tools that create a key and a secret, and `approvals`, where a person answers questions and reports, and `give`, where they choose from the forms |
 
 - The layer stays a separate component from the agent. It must not depend on the agent's code,
   or on the agent behaving well.
@@ -110,6 +111,7 @@ hour is a no.
   a key named in the token.
 - The agent's public key is taken from the verified mandate, never from the proof. A mandate without a key
   is denied, and a proof works once.
+- A person agrees to the text of an action, and not to its name. The mandate has a fingerprint of it, and a different one is denied.
 - The customer is taken from the verified mandate, never from what the agent wrote.
 - Issuing, revoking and approving need the person's credential, which the agent must never have.
   An agent can never approve its own request.

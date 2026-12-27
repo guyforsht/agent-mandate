@@ -72,7 +72,7 @@ This is **least privilege**: we do not make the agent wiser, we limit what a mis
 ## 3. How it would work as a product
 
 The other sections show what happens to one request. This one shows the whole way, from a company that joins to an agent that
-acts. **Most of the first half is an idea.** Today we write by hand what the company and the person would choose.
+acts. **The person already chooses from a form.** The forms themselves are still written by us, and not by the companies.
 
 In one sentence: the company says what can be done there, the person picks from that what their agent may do, and the guard
 checks each request against both.
@@ -89,8 +89,8 @@ sequenceDiagram
         C->>S: 1. My action list, signed
         C->>G: The same list, to enforce
     end
-    rect rgb(255, 244, 214)
-        Note over C,G: Once for each person (choosing from a list is an idea)
+    rect rgb(222, 240, 230)
+        Note over C,G: Once for each person (built)
         P->>S: What can an agent do at this company?
         S-->>P: The list, in plain words
         P->>S: 2. My agent may do these, until this date
@@ -107,13 +107,13 @@ sequenceDiagram
     end
 ```
 
-*Yellow is mostly an idea, and green is built. Today the mandate service is `cmd/authority` and the guard is `cmd/broker`.*
+*Yellow is an idea, and green is built. Today the mandate service is `cmd/authority` and the guard is `cmd/broker`.*
 
 | Step | Today | As a product (idea) |
 | --- | --- | --- |
 | 1. The company says what can be done | We write its form, in `companies/`: the actions, their details and their rules | The company publishes the form and signs it |
-| 2. The person chooses | They write the actions at each company and the date in a request. Nothing shows them what they can choose | They see the form of the company and tick actions |
-| 3. The mandate is made | The authority signs it, for 30 days at most. It accepts only actions that the form of that company offers, and adds the rule of each one | The same, with a signed form |
+| 2. The person chooses | `scripts/give` shows the actions of each company in a terminal, and asks about each one: alone, ask me, or no | The same, on a page or in an app |
+| 3. The mandate is made | The authority signs it, for 30 days at most. It accepts only actions that the form of that company offers, with the same rule or a stricter one | The same, with a signed form |
 | 4. The guard checks | Built, see section 6 | The same |
 | 5. The company acts | Built. It trusts whoever reaches it on the network | It recognizes the guard by a certificate |
 | Stop | Built. One revoke stops the mandate at every company | The same |
@@ -159,8 +159,8 @@ enforces it. There is one file for each company, in `companies/`. This is `compa
 | The name of an action, and `rule` | The guard | Enforced |
 | `fields`, the details of the action | The guard, which denies anything else | Enforced. The only type is `text`, and an action with free text cannot be `allow` |
 | `has_claims` | The guard, which then looks for an open claim before the person is asked | Enforced |
-| `says`, `changes` and `you_lose` | The person, when they choose and again when they approve | Checked when the file is read, and **not shown to anyone yet** |
-| `version` | Everyone, to know which form a mandate was made from | Checked when the file is read, and not used yet |
+| `says`, `changes` and `you_lose` | The person, when they choose and again when they approve | Shown in both, as a quote. The mandate holds a fingerprint of them |
+| `version` | People who compare two forms | Checked when the file is read. Nothing depends on it, because a company could forget to raise it |
 
 A form that is missing, or has a mistake, stops the broker and the authority from starting. We still write the forms ourselves. A form that
 the company signs is an idea.
@@ -172,16 +172,23 @@ ask, in 15 of 15 runs. It is still the company that writes it, so a dishonest co
 
 An example, for one person and two companies:
 
-| Action | The company says | The person ticks | What happens |
+| Action | The company says | The person chooses | What happens |
 | --- | --- | --- | --- |
-| Read a claim, company-a | allow | yes | Done at once |
-| Cancel a policy, company-a | ask | yes | The person is asked each time |
+| Read a claim, company-a | allow | alone | Done at once |
+| Read a claim, company-b | allow | ask me | The person is asked each time |
+| Cancel a policy, company-a | ask | ask me. `alone` is not offered | The person is asked each time |
 | Cancel a policy, company-b | ask | no | Denied, and the person is not asked |
-| Anything that is not on the list | nothing | cannot be ticked | Denied |
+| Anything that is not in a form | nothing | cannot be chosen | Denied |
 
-**One mandate says all of this.** It holds the actions of each company, so one revoke stops them all. The part for this example
-is `"companies": {"company-a": {"read_claim": "allow", "cancel_policy": "ask"}}`. The person chooses the actions, and
-the authority adds the rule that the company has at that moment. The person cannot choose the rule.
+**One mandate says all of this.** It holds the actions of each company, so one revoke stops them all. For each action it has two things:
+
+```json
+{"companies": {"company-a": {"cancel_policy": {"rule": "ask", "meaning": "a fingerprint"}}}}
+```
+
+`rule` is the choice of the person. `meaning` is a fingerprint of the text that they read: what the action does, whether it can be undone,
+what is lost, and what the agent fills in. The guard makes the same fingerprint from its own copy of the form. If they are different, the company
+changed the action after the person agreed, and the request is denied.
 
 ### Not decided yet
 
@@ -207,14 +214,14 @@ runs that one is the hardest open question,** because everyone has to trust it. 
    the company. In real life a company must know which of its customers "dana" is.
 
 **What if a company changes its list after the mandate was signed?** The guard compares the rule in the mandate
-with the rule in the form, which it reads when it starts, and the stricter one wins. The first three rows are built:
+with the rule in the form, which it reads when it starts, and the stricter one wins. All of this is built:
 
 | Change | Mandates that were already signed |
 | --- | --- |
 | Stricter: `allow` becomes `ask`, or an action is removed | It works after the restart, also for them |
 | Looser: `ask` becomes `allow` | They keep `ask`. Only a new mandate gets `allow` |
 | A new action | Denied, because it is not in the mandate. The person can add it with a new one |
-| The same name now means something else | **Nobody notices.** We recommend a rule that a new meaning needs a new name |
+| The same name now means something else | Denied, until the person reads the new text and gives a new mandate. This works only if the form says it: a company that changes what it does and not its text is not noticed |
 
 The simple principle:
 **a company can always take away, and only the person can give more.**
@@ -235,7 +242,8 @@ The simple principle:
 | Alerts for a company about signs of an attack on it | `main` |
 | Reports to the person about what their agent tried and was blocked | `main` |
 | A form for each company, that replaces the lists in the code, see section 3 | built |
-| A person who chooses from the form, and limits such as an amount | idea |
+| A person who chooses from the form in a terminal, and a mandate that stops when the text of an action changes | built |
+| Limits, such as an amount | idea |
 | Different actions for each company in one mandate, and a less strict rule only for new mandates | `main` |
 | Rules that a company sends by itself, a guard for each company, passkeys, HTTPS | idea |
 
@@ -295,10 +303,10 @@ checks, and an agent that lies gets them too.
 **The broker and the authority do not believe each other about everything.** When the broker says that a request needs approval, the
 authority checks the signatures of the mandate and of the agent again, and reads the company and the action from the text that the
 agent signed. It believes only the status of the claim. When the authority sends a yes, the broker checks its signature, that it is
-used for the first time, and also the policy, the claim and the revoke again. The answer about a revoke is not signed. It is protected only by the
+used for the first time, and also the policy, the meaning of the action, the claim and the revoke again. The answer about a revoke is not signed. It is protected only by the
 private network between the two.
 
-**Every signed text has a type with a version** in its header: `mandate.1`, `approval.1` and `agent-proof.1`. The authority signs two
+**Every signed text has a type with a version** in its header: `mandate.2`, `approval.2` and `agent-proof.1`. The authority signs two
 kinds of text with one key, so without a type one could be used as the other.
 
 **The network is part of the design.** The companies do not check mandates. They do whatever they are asked
@@ -408,12 +416,12 @@ sequenceDiagram
     Note over S: Checks both signatures and the revoke again
     B-->>A: 202, waiting for approval
     P->>S: what is waiting for me?
-    S-->>P: cancel_policy at company-a, claim: in review
+    S-->>P: cancel_policy at company-a: what it does, what is lost, claim: in review
     P->>S: yes
     S->>B: a signed approval of this request, for one minute
     B->>C: has the claim changed?
     C-->>B: in review
-    Note over B: Checks: signature, first use, time, policy, claim, revoke
+    Note over B: Checks: signature, first use, time, policy, meaning, claim, revoke
     B->>C: cancel_policy
     C-->>B: done
     B-->>S: done

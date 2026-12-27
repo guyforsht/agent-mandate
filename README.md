@@ -22,6 +22,7 @@ exist. Every company and customer in it is invented, and the companies here are 
 
 ## What it does
 
+- **Lets the person choose from a list.** Each company says what an agent can do there. The person answers for each action: alone, ask me, or no.
 - **Limits the agent.** An action that the mandate does not allow never reaches the company.
 - **Asks before a risky action.** Cancelling a policy waits for the person's yes. The question shows what the
   agent did not say, such as an open claim.
@@ -115,8 +116,8 @@ question to the person, with the claim, which the agent does not see. After a ye
 request to the company, once. No answer within an hour means no.
 
 A mandate is a JWT signed with Ed25519. It says who gave it, to which agent, which actions at each
-company, and until when. The authority adds the rule that the company has for each action at that moment, so a company that
-becomes less strict later does not change what the person agreed to. A stricter rule works at once. The mandate also has the public key of the agent. The agent signs every
+company, and until when. For each action it has the rule that the person chose, which can be stricter than the rule of the company and never
+less strict, and a fingerprint of the text that they read. If the company changes what the action means, it is denied until the person agrees again. The mandate also has the public key of the agent. The agent signs every
 request with its private key, so a copy of the mandate alone is useless. The companies know three actions: `read_claim`,
 `update_address` and `cancel_policy`.
 
@@ -243,6 +244,7 @@ The reasons and the price of each decision are in [docs/decisions.md](docs/decis
 | `internal/proof/` | The signature of an agent on one request. The agent and the broker both use it |
 | `internal/approval/` | The signed yes of a person to one request |
 | `internal/keyfile/` | Creates and loads the keys |
+| `internal/terminal/` | What the terminal programs of a person share |
 | `internal/authority/` | The person's side: issues, revokes, asks the person, reports what was blocked, and signs |
 | `internal/link/`, `internal/web/` | What the authority and the broker say to each other, and the code that both use |
 | `internal/form/`, `companies/` | The form of each company: its actions, the details of each one, and its rule |
@@ -257,7 +259,7 @@ The reasons and the price of each decision are in [docs/decisions.md](docs/decis
 | `agents/` | The two agents, and the code that adds the mandate and the proof to each request |
 | `lab/` | A local page to run the Gemini agent and label what it did |
 | `experiments/` | Longer runs of the Gemini agent, with their raw results |
-| `scripts/` | The demo, the tools that create a key and a secret, and the program that asks for approval and shows the reports |
+| `scripts/` | The demo, the tools that create a key and a secret, and the two programs for a person: `give` chooses what an agent may do, and `approvals` asks for approval and shows the reports |
 
 ## License
 
