@@ -10,13 +10,15 @@ import (
 	"time"
 
 	"github.com/golang-jwt/jwt/v5"
+
+	"agent-mandate/internal/money"
 )
 
 const (
 	// MaxAge is how long the broker accepts an approval. It is sent at once, so this is enough.
 	MaxAge = time.Minute
 
-	tokenType = "approval.2" // so that a mandate, signed with the same key, is never an approval
+	tokenType = "approval.3" // so that a mandate, signed with the same key, is never an approval
 )
 
 // What the person is told about a claim when there is no known status to show.
@@ -49,16 +51,20 @@ type Approval struct {
 	Details   string
 	Claim     string // the status of the claim that the person saw
 	Meaning   string // what the action meant when the person was asked, see form.Forms
+	// Total is the most that the mandate allows for all the payments together. The broker does not have the mandate when the
+	// yes arrives. It is zero if there is no money, and then a payment is denied.
+	Total     money.Amount
 	ExpiresAt time.Time
 }
 
 type claims struct {
-	MandateID string `json:"mandate"`
-	Company   string `json:"company"`
-	Action    string `json:"action"`
-	Details   string `json:"details"`
-	Claim     string `json:"claim"`
-	Meaning   string `json:"meaning"`
+	MandateID string       `json:"mandate"`
+	Company   string       `json:"company"`
+	Action    string       `json:"action"`
+	Details   string       `json:"details"`
+	Claim     string       `json:"claim"`
+	Meaning   string       `json:"meaning"`
+	Total     money.Amount `json:"total,omitempty"`
 	jwt.RegisteredClaims
 }
 
@@ -68,7 +74,7 @@ func Sign(a Approval, key ed25519.PrivateKey) (string, error) {
 		return "", errors.New("sign approval: invalid private key size")
 	}
 	token := jwt.NewWithClaims(jwt.SigningMethodEdDSA, claims{
-		MandateID: a.MandateID, Company: a.Company, Action: a.Action, Details: a.Details, Claim: a.Claim, Meaning: a.Meaning,
+		MandateID: a.MandateID, Company: a.Company, Action: a.Action, Details: a.Details, Claim: a.Claim, Meaning: a.Meaning, Total: a.Total,
 		RegisteredClaims: jwt.RegisteredClaims{ID: a.ID, Subject: a.Person, ExpiresAt: jwt.NewNumericDate(a.ExpiresAt)},
 	})
 	token.Header["typ"] = tokenType
@@ -100,5 +106,5 @@ func Verify(token string, key ed25519.PublicKey) (Approval, error) {
 		return Approval{}, errors.New("verify approval: something is missing")
 	}
 	return Approval{ID: c.ID, MandateID: c.MandateID, Person: c.Subject, Company: c.Company, Action: c.Action,
-		Details: c.Details, Claim: c.Claim, Meaning: c.Meaning, ExpiresAt: c.ExpiresAt.Time}, nil
+		Details: c.Details, Claim: c.Claim, Meaning: c.Meaning, Total: c.Total, ExpiresAt: c.ExpiresAt.Time}, nil
 }

@@ -13,7 +13,9 @@ import (
 	"agent-mandate/internal/approval"
 	"agent-mandate/internal/link"
 	"agent-mandate/internal/mandate"
+	"agent-mandate/internal/money"
 	"agent-mandate/internal/policy"
+	"agent-mandate/internal/store"
 	"agent-mandate/internal/web"
 )
 
@@ -26,10 +28,14 @@ type waitingResponse struct {
 // askPerson passes the request to the authority, which asks the person. Nothing is sent to the company, and the
 // broker does not keep the request: it comes back inside the signed approval.
 // The mandate and the details must already be checked.
-func (b *broker) askPerson(w http.ResponseWriter, r *http.Request, m mandate.Mandate, signed mandate.Request) {
+func (b *broker) askPerson(w http.ResponseWriter, r *http.Request, m mandate.Mandate, signed mandate.Request, before money.Amount) {
 	// Also if the agent hangs up. Otherwise it could choose to ask without the facts.
 	claim := b.readClaim(context.WithoutCancel(r.Context()), m.Person, signed.Company)
-	id, err := b.authority.Ask(signed.Request, signed.Proof, claim)
+	paid := ""
+	if signed.Amount != nil {
+		paid = before.String()
+	}
+	id, err := b.authority.Ask(signed.Request, signed.Proof, claim, paid)
 	decision := policy.Decision{Outcome: policy.NeedsApproval, Reason: "waiting for the person, request " + id}
 	var notAsked *link.NotAsked
 	if errors.As(err, &notAsked) {
@@ -71,13 +77,19 @@ func (b *broker) handleApproval(w http.ResponseWriter, r *http.Request) {
 	// The person has decided, so finish even if the authority does not wait for the answer.
 	ctx := context.WithoutCancel(r.Context())
 	decision, content := b.recheck(ctx, a)
+	payment := store.Payment{MandateID: a.MandateID, Company: a.Company, Action: a.Action}
+	if amount := b.forms.Amount(a.Company, a.Action, []byte(content)); amount != nil {
+		payment.Amount = *amount
+	}
+	// The person approved this payment, and not going over the total that they signed.
+	decision, c := b.count(payment, mandate.Limit{MostTotal: a.Total}, decision)
 	decision = b.logDecision(a.MandateID, a.Company, a.Action, decision)
 	if decision.Outcome != policy.Allow {
 		web.WriteError(w, http.StatusForbidden, decision.Reason)
 		return
 	}
 
-	status := b.send(ctx, w, a.Person, a.Company, a.Action, []byte(content))
+	status := b.send(ctx, w, a.Person, a.Company, a.Action, []byte(content), c.id)
 	result, reason := "done", fmt.Sprintf("the company answered %d, request %s", status, a.ID)
 	if status == 0 {
 		result, reason = "unknown", "no usable answer from the company, request "+a.ID

@@ -12,6 +12,7 @@ import (
 	"agent-mandate/internal/approval"
 	"agent-mandate/internal/link"
 	"agent-mandate/internal/mandate"
+	"agent-mandate/internal/money"
 	"agent-mandate/internal/policy"
 	"agent-mandate/internal/proof"
 	"agent-mandate/internal/store"
@@ -38,7 +39,7 @@ func (a *Authority) handleRevocation(w http.ResponseWriter, r *http.Request) {
 }
 
 // handleQuestion answers POST /questions: a broker says that a request needs approval. Nothing that the broker
-// says is believed, except the claim. The rest is in the request that the agent signed, and it is checked here
+// says is believed, except the claim and what was paid before. The rest is in the request that the agent signed, and it is checked here
 // again. So a dishonest company cannot ask the person something that their agent did not ask for.
 func (a *Authority) handleQuestion(w http.ResponseWriter, r *http.Request) {
 	var q link.Question
@@ -74,10 +75,15 @@ func (a *Authority) handleQuestion(w http.ResponseWriter, r *http.Request) {
 	if a.Forms.HasClaims(company) {
 		claim = approval.CleanClaim(q.Claim)
 	}
+	var paid string
+	var total money.Amount
+	if limit := m.Companies[company][action].Limit; limit != nil {
+		paid, total = cleanPaid(q.Paid), limit.MostTotal
+	}
 	now := time.Now()
 	question := store.Approval{
 		MandateID: m.ID, Person: m.Person, Agent: m.Agent, Company: company, Action: action,
-		Details: content, Claim: claim, Meaning: a.Forms.Meaning(company, action), ExpiresAt: now.Add(approvalTime),
+		Details: content, Claim: claim, Meaning: a.Forms.Meaning(company, action), Paid: paid, Total: total, ExpiresAt: now.Add(approvalTime),
 	}
 	if m.ExpiresAt.Before(question.ExpiresAt) {
 		question.ExpiresAt = m.ExpiresAt // the mandate must still be valid when the person answers
@@ -101,6 +107,17 @@ func (a *Authority) handleQuestion(w http.ResponseWriter, r *http.Request) {
 	}
 	web.WriteJSON(w, http.StatusAccepted, link.Asked{Request: id})
 }
+
+// cleanPaid returns the amount that a broker sent, or unknownPaid for any other text. Only the broker counts payments, so
+// the authority cannot check the number.
+func cleanPaid(paid string) string {
+	if _, err := money.Parse(paid); err == nil || paid == money.Amount(0).String() {
+		return paid
+	}
+	return unknownPaid
+}
+
+const unknownPaid = "unknown"
 
 // readAddress finds the company and the action in the address that the agent signed. The broker does not send
 // them separately: it could ask the person about reading a claim, and get an approval for something else.

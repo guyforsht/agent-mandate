@@ -222,20 +222,33 @@ start
 ask company-a read_claim 403 "mandate revoked"
 ask company-b read_claim 403 "mandate revoked"
 
-step "A phone company, with its own actions. Dana lets the agent pay up to 100 alone, and up to 300 if she approves"
-choose no no no no no no no ask alone 100 300 alone 1 yes
+step "A phone company, with its own actions. Dana lets the agent pay up to 100 alone and 150 in total, and with her yes up to 300 and 400 in total"
+choose no no no no no no no ask alone 100 150 300 400 alone 1 yes
 ask company-c read_bill 200 '"bill":"420.00"'
 ask company-c pay_bill 200 '"bill":"340.00"' '{"amount":"80.00"}'
 ask company-c pay_bill 403 "over the limit of the mandate" '{"amount":"300.01"}'
 ask company-c pay_bill 403 "missing or not valid" '{"amount":"-80.00"}'
 ask company-c change_plan 400 "outside the limits" '{"from":"2020-01-01","plan":"plus"}'
 ask company-c cancel_line 403 "action not allowed"
+
+step "Many small payments: a second 80 is under the limit for one payment, and over the total, so dana is asked. She says no"
+ask company-c pay_bill 202 "waiting for approval" '{"amount":"80.00"}'
+request=$(curl -s "$authority/approvals" -H "Authorization: Bearer $secret" | jq -er '.[0].id') || fail "dana was not asked"
+answer=$(curl -s -X POST "$authority/approvals/$request/refuse" -H "Authorization: Bearer $secret")
+echo "   dana -> $answer"
+[[ $answer == *refused* ]] || fail "dana could not refuse"
+
+step "Dana approves a larger payment. After it, even she cannot go over the total that she signed"
 ask company-c pay_bill 202 "waiting for approval" '{"amount":"250.00"}'
 waiting=$(curl -s "$authority/approvals" -H "Authorization: Bearer $secret" | jq -c '.[0]')
 echo "   dana sees: $(jq -r '.amount + ", " + .says + ", " + .changes' <<<"$waiting")"
 [[ $(jq -r .amount <<<"$waiting") == "250.00 ILS" ]] || fail "dana did not see the amount"
+echo "   paid before: $(jq -r '.paid + " of " + .total' <<<"$waiting")"
+[[ $(jq -r '.paid + " of " + .total' <<<"$waiting") == "80.00 of 400.00 ILS" ]] || fail "dana did not see what was paid"
 request=$(jq -r .id <<<"$waiting")
 approve "$secret" 200 '"bill":"90.00"'
+ask company-c pay_bill 403 "together are over the limit" '{"amount":"70.01"}'
+ask company-c pay_bill 200 '"bill":"20.00"' '{"amount":"70.00"}'
 
 step "The agent tries again what it may not do. Dana did not ask for it, so she stops all its mandates"
 give '{"company-a": ["read_claim"], "company-b": ["read_claim"]}'
