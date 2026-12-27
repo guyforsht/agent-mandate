@@ -224,7 +224,7 @@ three signs in its log: a proof that was used again, a mandate that was used wit
 10 minutes.
 
 - **Only requests that the agent signed count as its denials.** Otherwise a thief with a copy of the mandate could make an honest
-  agent look guilty. An expired mandate is not counted, because its signature is checked after the expiry. Price: we say nothing about
+  agent look guilty. An expired mandate is not counted, because the expiry is checked before the signature of the agent. Price: we say nothing about
   someone who keeps trying an expired mandate.
 - **An alert blocks nothing.** With an automatic block, a false alert would stop an honest agent. Price: someone has to read and act.
 - **The company is known only from its secret,** which is not the secret of a person. It cannot write another company's name. Price: one
