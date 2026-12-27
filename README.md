@@ -8,7 +8,7 @@ it, and one revoke stops the agent at every company.
 
 **Go** (broker, companies) · **Python** (agents, lab) · **SQLite** · **Docker Compose** · **Kubernetes**
 
-<img src="docs/images/overview.png" width="520" alt="A person gives an agent a mandate. Every request of the agent goes to the guard, which checks the signature, the sender, the expiry and the revokes, what the person allowed, and what the company allows. The result is allow, ask me, or deny.">
+<img src="docs/images/overview.png" width="520" alt="A person gives an agent a mandate. Every request of the agent goes to the guard, which checks the signature, the sender, the expiry and the revokes, what the person allowed, and what the company allows. If all the checks pass it is allowed, a sensitive action waits for the person, and if any check fails it is denied. The answer of the company goes back to the agent.">
 
 "The guard" in the picture is called the **broker** in the code. The decisions are made in plain code and never by
 a model. When something cannot be checked, the answer is no.
