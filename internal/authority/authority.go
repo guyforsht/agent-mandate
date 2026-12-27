@@ -9,6 +9,7 @@ import (
 	"net/http"
 
 	"agent-mandate/internal/audit"
+	"agent-mandate/internal/form"
 	"agent-mandate/internal/link"
 	"agent-mandate/internal/person"
 	"agent-mandate/internal/policy"
@@ -22,7 +23,8 @@ type Authority struct {
 	People *person.List
 	DB     *store.Store // revokes, questions, reports and the log of the person's side
 	Audit  *audit.Log
-	Policy policy.Policy     // the rules that are written in a new mandate
+	Forms  form.Forms        // what each company offers
+	Policy policy.Policy     // the rules in the forms, which are written in a new mandate
 	Guards map[string]string // name of a company to the address of the broker in front of it
 }
 

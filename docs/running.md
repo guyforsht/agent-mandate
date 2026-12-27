@@ -68,8 +68,8 @@ go run ./scripts/approvals dana
 
 To see it, give a mandate with `"cancel_policy"` in the list of company-a, and ask for that action. The agent gets
 status 202 and `waiting for approval`. The question warns about an open claim, and also when the claim
-could not be checked. If the claim changes before you answer, a yes is not carried out. The rules are in `policy.json`: `allow`, `ask` or `deny` for
-each action of each company. After a change, start the authority and the broker again with `up -d --build`, because both have a copy.
+could not be checked. If the claim changes before you answer, a yes is not carried out. The rules are in the form of each company, in
+`companies/`: `allow`, `ask` or `deny` for each action. After a change, start the authority and the broker again with `up -d --build`, because both have a copy.
 A rule that became less strict counts only for new mandates.
 
 ### See what your agent tried
@@ -122,7 +122,7 @@ curl -s localhost:8080/alerts -H "Authorization: Bearer $(cat secrets/company-a.
 | `mandate used without the agent's key` | Once is enough | The mandate was stolen. The agent may be honest |
 | `many denials` | 5 in 10 minutes, all signed by the agent | The agent keeps asking for what it may not do, or it has a bug |
 
-`actions` says what the requests asked for. A name that this company does not have in `policy.json` is shown as `unknown action`, because the sender can
+`actions` says what the requests asked for. A name that this company does not have in its form is shown as `unknown action`, because the sender can
 write anything there. `mandate` in the answer is not the id of the mandate. It is a name that only this company sees. An empty list means that
 nothing was found, and not that nothing happened. Without `keys/companies.json` the broker works as usual, and nobody can read alerts.
 

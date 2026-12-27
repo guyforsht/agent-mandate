@@ -1,0 +1,28 @@
+{
+  "company": "company-a",
+  "version": 1,
+  "has_claims": true,
+  "actions": {
+    "read_claim": {
+      "says": "See the status of your claim",
+      "changes": "none",
+      "rule": "allow",
+      "fields": {}
+    },
+    "update_address": {
+      "says": "Change the address that the company has for you",
+      "changes": "reversible",
+      "rule": "ask",
+      "fields": {
+        "address": { "type": "text" }
+      }
+    },
+    "cancel_policy": {
+      "says": "Cancel your insurance policy",
+      "changes": "irreversible",
+      "you_lose": "Your cover. An open claim may be affected",
+      "rule": "ask",
+      "fields": {}
+    }
+  }
+}

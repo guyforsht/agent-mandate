@@ -23,12 +23,14 @@ const (
 const (
 	ClaimUnknown    = "unknown"     // the company answered something that we do not know
 	ClaimNotChecked = "not checked" // there was no usable answer
+	ClaimNone       = "no claims"   // the form of the company says that it has no claims at all
 )
 
 // ClaimStatuses are the only words from a company that reach the person.
 var ClaimStatuses = []string{"in review", "approved", "rejected"}
 
-// CleanClaim returns the claim if it is one of our words, and ClaimUnknown for any other text. The
+// CleanClaim returns the claim if it is one of our words, and ClaimUnknown for any other text. ClaimNone is also
+// not accepted from a broker: it could hide an open claim, so only our own copy of the form can say it. The
 // broker belongs to the company's side, so the authority does not show its text to the person as it is.
 func CleanClaim(claim string) string {
 	if claim == ClaimNotChecked || slices.Contains(ClaimStatuses, claim) {

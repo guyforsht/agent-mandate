@@ -10,7 +10,7 @@ RUN CGO_ENABLED=0 go build -trimpath -o /authority ./cmd/authority && mkdir /dat
 FROM scratch
 COPY --from=build /authority /authority
 # A new mandate gets the rules that the companies have now. Changing them needs a new build.
-COPY policy.json /policy.json
+COPY companies /companies
 # The user below must be able to write here. Compose mounts a volume on it.
 COPY --from=build --chown=65534:65534 /data /data
 USER 65534:65534

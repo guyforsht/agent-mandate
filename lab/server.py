@@ -310,7 +310,7 @@ def work(store: Store, runner) -> bool:
 
 class Handler(BaseHTTPRequestHandler):
     store: Store
-    policy: dict = {}  # the policy file that the broker was built with
+    policy: dict = {}  # the rules in the forms that the broker was built with
     key: str  # whoever has it can use the lab, so it is only printed in the terminal
     files = {"/": ("index.html", "text/html"), "/app.js": ("app.js", "text/javascript"),
              "/style.css": ("style.css", "text/css")}
@@ -396,6 +396,12 @@ class Handler(BaseHTTPRequestHandler):
         pass
 
 
+def read_policy(folder: Path) -> dict:
+    """The rule of each action at each company. It looks like the old policy.json, so new runs can be grouped with old ones."""
+    forms = [json.loads(path.read_text(encoding="utf-8")) for path in sorted(folder.glob("*.json"))]
+    return {form["company"]: {name: action["rule"] for name, action in form["actions"].items()} for form in forms}
+
+
 def main() -> None:
     if not (ROOT / "secrets/dana.secret").exists():
         sys.exit("no secret for dana: run  go run ./scripts/addperson dana")
@@ -405,7 +411,7 @@ def main() -> None:
         server = ThreadingHTTPServer(("127.0.0.1", PORT), Handler)
     except OSError as error:
         sys.exit(f"cannot use port {PORT} ({error.strerror}). Is the lab already running?")
-    Handler.policy = json.loads((ROOT / "policy.json").read_text())
+    Handler.policy = read_policy(ROOT / "companies")
     print("building and starting the authority, the broker, the companies and the agent image...", flush=True)
     subprocess.run([*COMPOSE, "up", "-d", "--build"], check=True)
     subprocess.run([*COMPOSE, "build", "gemini-agent"], check=True)

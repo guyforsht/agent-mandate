@@ -296,3 +296,20 @@ passes each allowed or denied request to the authority, and `scripts/approvals` 
 - **A mandate that is already revoked gives no report** about blocked requests, so an agent that keeps trying does not call the person again. The company still sees it in its alerts.
 - **An expired mandate gives no report,** because the expiry is checked before the signature of the agent.
 - **A request that was sent just before a "no"** can be reported a few seconds after it. If the agent does nothing else, the person does not see that last one.
+
+## One form for each company, instead of lists in the code
+
+The three insurance actions were written in the code of the mandate, in the code that checks details, and in `policy.json`. So the project could
+only be about insurance. Now each company has one file in `companies/`, with its actions, the details of each one and its rule. A new kind of
+company is a new file. This replaces `policy.json`, and the rules did not change.
+
+- **A closed list of types for details,** only `text` for now. The company chooses the names, and our code knows how to check each type. Price: a company that
+  needs a new type needs a change in the code.
+- **An action with free text can never be `allow`.** No code can check what a text means, so only the person can. Price: more questions.
+- **`has_claims` must be written.** The broker looks for an open claim before each question, and a phone company has no claims. A missing word is an
+  error and not a "no", because a "no" hides an open claim. The authority reads it from its own copy, so a dishonest broker cannot say it.
+- **A mistake in one form stops the programs.** Price: one bad form stops the agents at every company. The other way, a company would disappear and
+  only a line in the log would say why.
+- **`internal/mandate` no longer knows which actions exist.** Only the authority issues, and it refuses an action that the form does not offer. Price:
+  other code that calls `mandate.Issue` must check this itself.
+- **We write the forms ourselves for now,** and `says`, `changes` and `you_lose` are not shown to the person yet.

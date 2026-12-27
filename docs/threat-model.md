@@ -114,7 +114,7 @@ The type is from STRIDE: **S**poofing, **T**ampering, **R**epudiation, **I**nfor
 | T15 | Learns from the alerts about another company, or who the person is | A5 | I | The company is known only from its secret. An alert has no person and no mandate id, and the name of a mandate is different at each company. **The times can still be compared** | `TestCompanySeesOnlyItsOwnAlerts`, `TestWhoMayReadAlerts` |
 | T16 | Uses the broker to write a mandate or a yes | A5, or whoever broke into the broker | S, E | The broker has only the public key. The authority reads the company and the action from the signed request, and not from the broker | `TestDishonestBrokerCannotInventAQuestion`, `TestBrokerDoesNotContainTheAuthority`, `scripts/demo.sh` |
 | T17 | Uses one signed text as another, or a yes twice | A3 to A5 | S, E | A type with a version in each signed text. A yes works once, for a minute | `TestVerifyOnlyMandates`, `TestVerifyRejects`, `TestApprovalWorksOnce` |
-| T18 | Blames an honest agent in a report to its person, or writes to the person through the name of an action | A1, A3 to A5 | S | The authority checks the signature of the agent itself, and each request counts once. Only names from `policy.json` are shown. **A company can still lie about the result, or hide a report** | `TestThiefIsNotReportedAsTheAgent`, `TestDishonestBrokerCannotBlameTheAgent`, `TestReportHasNoTextOfTheAgent` |
+| T18 | Blames an honest agent in a report to its person, or writes to the person through the name of an action | A1, A3 to A5 | S | The authority checks the signature of the agent itself, and each request counts once. Only names from the form of the company are shown. **A company can still lie about the result, or hide a report** | `TestThiefIsNotReportedAsTheAgent`, `TestDishonestBrokerCannotBlameTheAgent`, `TestReportHasNoTextOfTheAgent` |
 
 **The checker and the builder are the same.** We wrote the attacks and the fixes, so there may be flaws that we did not think of.
 No outside person tested it.
@@ -151,7 +151,8 @@ Smaller limits, in no order:
 The guard protects a company only if these are true. The first one matters most, because the company itself does not check mandates.
 
 1. **No way around.** The service for agents accepts connections only from the broker. Test it: a request from any other place must fail.
-2. **The right rules.** In `policy.json`, an action that cannot be undone needs `ask`. An action that is not there is denied.
+2. **The right rules.** In the form of the company, an action that cannot be undone needs `ask`. An action that is not there is denied. An
+   action with free text cannot be `allow`, because no code can check what a text means.
 3. **A safe database at the authority.** Its list of revokes must not be lost, and a restore from a backup must not bring back an old list.
 4. **Someone asks for the alerts.** The broker does not send them, so the company has to ask `GET /alerts` often, with a secret of its own.
    The first two kinds may mean that a mandate or a request was copied, and the agent may be honest. An error in an agent can look

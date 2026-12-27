@@ -7,7 +7,7 @@
 # A Secret is encoded with base64, and that is not encryption: anyone who may read the Secret
 # can decode it. What protects the key is who may read it, and that only this pod mounts it.
 
-# The policy file is inside the image. After a change in policy.json, build and load it again.
+# The forms of the companies are inside the image. After a change in companies/, build and load it again.
 
 # The disk for the database. It stays when the pod is replaced. Deleting this claim, or the
 # namespace, deletes the database, and then revoked mandates work again.

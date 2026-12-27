@@ -1,6 +1,6 @@
 // Command authority is the service on the person's side. It signs mandates, revokes them, and asks the person
 // when a request needs approval. It has the only key that can sign. Agents never talk to it.
-// Run it from the project folder, because it reads policy.json and the keys folder.
+// Run it from the project folder, because it reads the companies and the keys folder.
 package main
 
 import (
@@ -10,9 +10,9 @@ import (
 
 	"agent-mandate/internal/audit"
 	"agent-mandate/internal/authority"
+	"agent-mandate/internal/form"
 	"agent-mandate/internal/keyfile"
 	"agent-mandate/internal/person"
-	"agent-mandate/internal/policy"
 	"agent-mandate/internal/store"
 	"agent-mandate/internal/web"
 )
@@ -20,7 +20,7 @@ import (
 const (
 	keyPath    = "keys/signing.key"  // created by scripts/genkey
 	peoplePath = "keys/people.json"  // created by scripts/addperson
-	policyPath = "policy.json"       // the rules of each company
+	formsPath  = "companies"         // the form of each company
 	dbPath     = "data/authority.db" // created when the authority starts for the first time
 )
 
@@ -33,7 +33,7 @@ func main() {
 	if err != nil {
 		log.Fatal(err)
 	}
-	rules, err := policy.Load(policyPath)
+	forms, err := form.Load(formsPath)
 	if err != nil {
 		log.Fatal(err)
 	}
@@ -45,7 +45,7 @@ func main() {
 	if err != nil {
 		log.Fatal(err)
 	}
-	a := &authority.Authority{Key: key, People: people, DB: db, Audit: audit.New(os.Stdout, db), Policy: rules, Guards: guards}
+	a := &authority.Authority{Key: key, People: people, DB: db, Audit: audit.New(os.Stdout, db), Forms: forms, Policy: forms.Policy(), Guards: guards}
 	go a.ExpireEveryMinute()
 
 	// 127.0.0.1 means only this computer can connect. In a container these are ":8081" and ":8082".

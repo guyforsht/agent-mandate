@@ -51,9 +51,10 @@ broker --(revoked? ask the person)--> authority --(signed approval)--> broker
 | `internal/approval/` | The signed yes of a person to one request |
 | `internal/authority/` | The handlers of the authority: issue, revoke, ask the person. The only package that signs for people |
 | `internal/link/` | What the broker and the authority send each other |
-| `internal/details/`, `internal/web/` | Which details an action needs, and HTTP code that both services use |
+| `internal/web/` | HTTP code that both services use |
 | `internal/keyfile/` | Creates and loads the keys |
-| `internal/policy/`, `policy.json` | The rules of each company, and how they combine with a mandate |
+| `internal/form/`, `companies/` | The form of each company: its actions, the details of each one, and its rule |
+| `internal/policy/` | How the rules of a company combine with a mandate |
 | `internal/store/`, `internal/audit/` | SQLite (revokes, approvals, reports and events), and the audit log |
 | `internal/person/` | Recognizes a person by their secret |
 | `internal/detect/` | Finds signs of an attack in the log. It only reports, and never blocks |
@@ -69,8 +70,8 @@ broker --(revoked? ask the person)--> authority --(signed approval)--> broker
   or on the agent behaving well.
 - A mandate is a JWT signed with Ed25519. Its fields are in `internal/mandate/mandate.go`.
 - The company actions are `read_claim`, `update_address` and `cancel_policy`. The list is written
-  separately in the Go code, `policy.json`, the company, the Gemini agent and the lab, so a new action
-  must be added in each. In the Go code it is in `internal/mandate/issue.go` and `internal/details/details.go`.
+  in the form of each company in `companies/`, and separately in the company, the Gemini agent and the lab, so a new action
+  must be added in each. The broker and the authority have no list of their own: they read the forms.
 
 ## Decisions: allow, needs approval, deny
 
@@ -82,9 +83,9 @@ Every request ends in exactly one of three outcomes:
 | needs approval | Nothing is forwarded unless the person approves |
 | deny | Nothing is forwarded |
 
-The mandate and `policy.json` are both checked, and the stricter answer wins. The file holds
-separate rules for each company. A company or an action that is not in the policy is denied. A mandate cannot skip the approval step. A missing or damaged policy file
-stops the broker from starting.
+The mandate and the form of the company are both checked, and the stricter answer wins. There is one form for each
+company, in `companies/`. A company or an action without a form is denied. A mandate cannot skip the approval step. An action with
+free text can never be `allow`. A missing or damaged form stops the broker and the authority from starting.
 
 The authority signs the approval, and the broker sends the request, exactly as the person saw it, once. No answer within an
 hour is a no.

@@ -10,7 +10,6 @@ import (
 	"strings"
 	"time"
 
-	"agent-mandate/internal/details"
 	"agent-mandate/internal/mandate"
 	"agent-mandate/internal/policy"
 	"agent-mandate/internal/proof"
@@ -40,7 +39,7 @@ func (b *broker) handleForward(w http.ResponseWriter, r *http.Request) {
 	status, content := http.StatusForbidden, ""
 	if decision.Outcome != policy.Deny {
 		var err error
-		if content, err = details.Check(action, body); err != nil {
+		if content, err = b.forms.Check(company, action, body); err != nil {
 			status, decision = http.StatusBadRequest, policy.Decision{Reason: err.Error()}
 		}
 	}

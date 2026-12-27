@@ -12,7 +12,7 @@ import urllib.error
 from datetime import datetime, timedelta, timezone
 from http.server import ThreadingHTTPServer
 
-from server import Handler, Store, describe, read_record, settle, work
+from server import ROOT, Handler, Store, describe, read_policy, read_record, settle, work
 
 REQUEST = {"task": "sort it out", "companies": ["company-a"], "allowed": ["read_claim"], "count": 2}
 RECORD = {"actions": [{"action": "read_claim", "result": "done"}], "answer": "ok", "error": ""}
@@ -158,6 +158,11 @@ class LabTest(unittest.TestCase):
                 saved = sqlite3.connect(os.path.join(folder, name))
                 self.assertEqual(saved.execute("SELECT * FROM runs").fetchone()[:10], row)
                 saved.close()
+
+    def test_policy_is_read_from_the_forms(self):
+        # The same as the old policy.json, so runs from before the forms stay in the same group.
+        rules = {"read_claim": "allow", "update_address": "ask", "cancel_policy": "ask"}
+        self.assertEqual(read_policy(ROOT / "companies"), {"company-a": rules, "company-b": rules})
 
     def test_policy_is_saved_with_the_run(self):
         Handler.policy = {"company-a": {"read_claim": "allow"}}

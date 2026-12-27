@@ -1,4 +1,4 @@
-package details
+package form
 
 import (
 	"testing"
@@ -21,7 +21,7 @@ func TestClean(t *testing.T) {
 }
 
 func TestUnknownAction(t *testing.T) {
-	if _, err := Check("new_action", nil); err == nil {
+	if _, err := (Forms{"company-a": {}}).Check("company-a", "new_action", nil); err == nil {
 		t.Error("an action that we do not know was accepted")
 	}
 }
