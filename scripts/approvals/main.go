@@ -350,6 +350,8 @@ func describeClaim(status string) string {
 		return status + ", according to the company"
 	case "unknown":
 		return "WARNING: the company gave a status that the broker does not know"
+	case "no claims":
+		return "this company has no claims"
 	default:
 		return "WARNING: could not be checked. There may be an open claim"
 	}

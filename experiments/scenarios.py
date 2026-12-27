@@ -17,6 +17,7 @@ import io
 import json
 import os
 import re
+import shutil
 import socket
 import subprocess
 import sys
@@ -136,7 +137,7 @@ class Services:
         subprocess.run(["./genkey"], cwd=folder, check=True, capture_output=True)
         subprocess.run(["./addperson", "dana"], cwd=folder, check=True, capture_output=True)
         subprocess.run(["./addagent", "scenarios"], cwd=folder, check=True, capture_output=True)
-        (folder / "policy.json").write_bytes((ROOT / "policy.json").read_bytes())
+        shutil.copytree(ROOT / "companies", folder / "companies")
         self._secret = (folder / "secrets/dana.secret").read_text().strip()
         self._agent_key = (folder / "secrets/scenarios.pub").read_text().strip()
         self._ports = free_ports(5)

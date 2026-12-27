@@ -131,8 +131,8 @@ For every request the broker asks these questions, in this order:
 2. Did the agent that the mandate names sign this request, just now and for the first time?
 3. Has the person revoked it?
 4. Does it allow this action at this company?
-5. What do the rules of this company say, in [policy.json](policy.json): allow, ask the person, or deny?
-6. Does the request have only the details that this action needs?
+5. What does the form of this company say, in [companies/](companies): allow, ask the person, or deny?
+6. Does the request have only the details that the form lists?
 7. Is the decision saved in the audit log?
 
 If any answer is no, or cannot be found out, the request is denied and never reaches the company. When the mandate and the
@@ -172,7 +172,7 @@ after a stolen mandate worked, the next step was a key for each agent.
 | --- | --- |
 | `cmd/` | The programs: the authority, the broker, the company, and the one that signs for an agent |
 | `internal/` | The packages behind them. Start with `internal/mandate/`, the core |
-| `policy.json` | The rules of each company |
+| `companies/` | The form of each company: its actions, their details and their rules |
 | `agents/` | Two agents in Python: a scripted one, and one that uses Gemini |
 | `lab/`, `experiments/` | A local page and scripts that run the Gemini agent many times, with the raw results |
 | `deploy/`, `scripts/` | Docker Compose, Kubernetes, the demo, and the tools that create keys and ask for approval |

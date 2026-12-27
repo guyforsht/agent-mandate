@@ -11,7 +11,6 @@ import (
 	"time"
 
 	"agent-mandate/internal/approval"
-	"agent-mandate/internal/details"
 	"agent-mandate/internal/link"
 	"agent-mandate/internal/mandate"
 	"agent-mandate/internal/policy"
@@ -111,7 +110,7 @@ func (b *broker) recheck(ctx context.Context, a approval.Approval) (policy.Decis
 	if b.policy.Rule(a.Company, a.Action) == policy.Deny { // also when it is no longer in the policy
 		return no("denied by the policy")
 	}
-	content, err := details.Check(a.Action, []byte(a.Details))
+	content, err := b.forms.Check(a.Company, a.Action, []byte(a.Details))
 	if err != nil {
 		return no(err.Error())
 	}

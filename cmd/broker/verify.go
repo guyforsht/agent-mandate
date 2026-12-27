@@ -8,6 +8,7 @@ import (
 	"net/http"
 
 	"agent-mandate/internal/audit"
+	"agent-mandate/internal/form"
 	"agent-mandate/internal/link"
 	"agent-mandate/internal/mandate"
 	"agent-mandate/internal/person"
@@ -23,7 +24,8 @@ type broker struct {
 	readers   *person.List      // the companies that may read their alerts, by a secret of their own
 	db        *store.Store      // used proofs and the audit log
 	audit     *audit.Log
-	policy    policy.Policy
+	forms     form.Forms        // what each company offers
+	policy    policy.Policy     // the rules in the forms
 	companies map[string]string // name to address
 	strangers recent            // which stolen mandates the authority heard about
 }

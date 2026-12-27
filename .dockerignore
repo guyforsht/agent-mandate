@@ -2,7 +2,7 @@
 *
 !go.mod
 !go.sum
-!policy.json
+!companies
 !cmd
 !internal
 !agents

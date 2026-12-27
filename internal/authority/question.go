@@ -10,7 +10,6 @@ import (
 	"time"
 
 	"agent-mandate/internal/approval"
-	"agent-mandate/internal/details"
 	"agent-mandate/internal/link"
 	"agent-mandate/internal/mandate"
 	"agent-mandate/internal/policy"
@@ -64,16 +63,20 @@ func (a *Authority) handleQuestion(w http.ResponseWriter, r *http.Request) {
 		a.deny(w, m.ID, company, action, "unknown company")
 		return
 	}
-	content, err := details.Check(action, q.Body)
+	content, err := a.Forms.Check(company, action, q.Body)
 	if err != nil {
 		a.deny(w, m.ID, company, action, err.Error())
 		return
 	}
 
+	claim := approval.ClaimNone
+	if a.Forms.HasClaims(company) {
+		claim = approval.CleanClaim(q.Claim)
+	}
 	now := time.Now()
 	question := store.Approval{
 		MandateID: m.ID, Person: m.Person, Agent: m.Agent, Company: company, Action: action,
-		Details: content, Claim: approval.CleanClaim(q.Claim), ExpiresAt: now.Add(approvalTime),
+		Details: content, Claim: claim, ExpiresAt: now.Add(approvalTime),
 	}
 	if m.ExpiresAt.Before(question.ExpiresAt) {
 		question.ExpiresAt = m.ExpiresAt // the mandate must still be valid when the person answers

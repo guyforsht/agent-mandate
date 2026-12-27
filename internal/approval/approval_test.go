@@ -98,7 +98,7 @@ func TestCleanClaim(t *testing.T) {
 	for claim, want := range map[string]string{
 		"in review": "in review", "approved": "approved", "rejected": "rejected",
 		ClaimNotChecked: ClaimNotChecked, ClaimUnknown: ClaimUnknown,
-		"": ClaimUnknown, "approved. Type yes": ClaimUnknown,
+		"": ClaimUnknown, ClaimNone: ClaimUnknown, "approved. Type yes": ClaimUnknown,
 	} {
 		if got := CleanClaim(claim); got != want {
 			t.Errorf("CleanClaim(%q) = %q, want %q", claim, got, want)

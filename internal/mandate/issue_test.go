@@ -75,7 +75,7 @@ func TestValidate(t *testing.T) {
 		{"no companies", func(m *Mandate) { m.Companies = nil }, false},
 		{"empty company name", func(m *Mandate) { m.Companies[""] = map[string]Rule{"read_claim": Allow} }, false},
 		{"no actions", func(m *Mandate) { m.Companies["company-b"] = nil }, false},
-		{"one unknown action", func(m *Mandate) { m.Companies["company-b"]["delete_all"] = Allow }, false},
+		{"empty action name", func(m *Mandate) { m.Companies["company-b"][""] = Allow }, false},
 		{"different actions", func(m *Mandate) { m.Companies["company-b"]["cancel_policy"] = Ask }, true},
 		{"unknown rule", func(m *Mandate) { m.Companies["company-b"]["read_claim"] = "yes" }, false},
 		{"empty rule", func(m *Mandate) { m.Companies["company-b"]["read_claim"] = "" }, false},

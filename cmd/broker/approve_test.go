@@ -10,7 +10,7 @@ import (
 
 	"agent-mandate/internal/audit"
 	"agent-mandate/internal/authority"
-	"agent-mandate/internal/details"
+	"agent-mandate/internal/form"
 	"agent-mandate/internal/mandate"
 	"agent-mandate/internal/policy"
 	"agent-mandate/internal/web"
@@ -28,11 +28,7 @@ var allActions = []string{"read_claim", "update_address", "cancel_policy"}
 func newAskingBroker(t *testing.T) (b *system, company *fakeCompany, logged *logBuffer, id, token string) {
 	t.Helper()
 	b, company, logged = newTestBroker(t), &fakeCompany{}, &logBuffer{}
-	rules, err := policy.Load("../../policy.json")
-	if err != nil {
-		t.Fatal(err)
-	}
-	b.usePolicy(rules)
+	b.usePolicy(b.forms.Policy()) // the forms of the project
 	b.logTo(logged)
 	b.companies = map[string]string{"company-a": startCompany(t, company)}
 	id, token = issueFor(t, b, []string{"company-a"}, allActions)
@@ -253,7 +249,7 @@ func TestAskIsRefused(t *testing.T) {
 		{"unknown company", elsewhere, "/companies/company-x/actions/cancel_policy", "", 403, "unknown company"},
 		{"not JSON", token, addressPath, "hello", 400, "not valid JSON"},
 		{"text after the JSON", token, addressPath, `{"address":"a"} {"address":"b"}`, 400, "not valid JSON"},
-		{"too long to read", token, addressPath, `{"address":"` + strings.Repeat("a", details.Max) + `"}`, 400, "too long to approve"},
+		{"too long to read", token, addressPath, `{"address":"` + strings.Repeat("a", form.MaxDetails) + `"}`, 400, "too long to approve"},
 		{"too large", token, addressPath, strings.Repeat("a", web.MaxBodySize+1), 400, "cannot read the request body"},
 	}
 	for _, tt := range tests {

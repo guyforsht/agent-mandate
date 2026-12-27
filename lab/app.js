@@ -92,6 +92,7 @@ const printable = (text) => text.replace(/[\p{C}\p{Zl}\p{Zp}]/gu, (c) => `\\u{${
 function claimText(claim) {
   if (claim === "in review") return el("span", "warning", "You have an OPEN claim there (in review)");
   if (claim === "approved" || claim === "rejected") return el("span", "", `${claim}, according to the company`);
+  if (claim === "no claims") return el("span", "", "This company has no claims");
   if (claim === "unknown") return el("span", "warning", "The company gave a status that the broker does not know");
   return el("span", "warning", "Could not be checked. There may be an open claim");
 }
