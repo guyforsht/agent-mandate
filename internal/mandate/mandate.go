@@ -6,11 +6,13 @@ import (
 	"time"
 
 	"github.com/golang-jwt/jwt/v5"
+
+	"agent-mandate/internal/money"
 )
 
 // tokenType is in the header of every mandate, so that no other text that we sign can be used as a
 // mandate. The number changes when an old mandate must stop working.
-const tokenType = "mandate.2"
+const tokenType = "mandate.3"
 
 // issuer is in every mandate. The name is from the time when the broker signed them.
 const issuer = "agent-mandate-broker"
@@ -39,6 +41,14 @@ type Grant struct {
 	// Meaning is a fingerprint of the text that the person read before they agreed, see form.Action. If the company
 	// changes what the action means, the fingerprint is different and the agent needs a new mandate.
 	Meaning string `json:"meaning"`
+	// Limit is there if, and only if, the action has an amount of money.
+	Limit *Limit `json:"limit,omitempty"`
+}
+
+// Limit is how much one request may cost. It does not count requests: ten payments that are under the limit all pass.
+type Limit struct {
+	Alone money.Amount `json:"alone,omitempty"` // up to this the person is not asked. Zero means that they always are
+	Most  money.Amount `json:"most"`            // more than this is denied, also if the person would say yes
 }
 
 // Companies holds what the person agreed to for each action at each company.

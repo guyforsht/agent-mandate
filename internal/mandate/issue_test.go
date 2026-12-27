@@ -5,6 +5,8 @@ import (
 	"errors"
 	"testing"
 	"time"
+
+	"agent-mandate/internal/money"
 )
 
 func validRequest(now time.Time) Mandate {
@@ -12,7 +14,7 @@ func validRequest(now time.Time) Mandate {
 		Person:    "dana",
 		Agent:     "agent-1",
 		AgentKey:  make(ed25519.PublicKey, ed25519.PublicKeySize),
-		Companies: Companies{"company-a": {"read_claim": {Allow, "m"}}, "company-b": {"read_claim": {Allow, "m"}}},
+		Companies: Companies{"company-a": {"read_claim": {Allow, "m", nil}}, "company-b": {"read_claim": {Allow, "m", nil}}},
 		ExpiresAt: now.Add(time.Hour),
 	}
 }
@@ -73,13 +75,21 @@ func TestValidate(t *testing.T) {
 		{"no agent key", func(m *Mandate) { m.AgentKey = nil }, false},
 		{"short agent key", func(m *Mandate) { m.AgentKey = m.AgentKey[:31] }, false},
 		{"no companies", func(m *Mandate) { m.Companies = nil }, false},
-		{"empty company name", func(m *Mandate) { m.Companies[""] = map[string]Grant{"read_claim": {Allow, "m"}} }, false},
+		{"empty company name", func(m *Mandate) { m.Companies[""] = map[string]Grant{"read_claim": {Allow, "m", nil}} }, false},
 		{"no actions", func(m *Mandate) { m.Companies["company-b"] = nil }, false},
-		{"empty action name", func(m *Mandate) { m.Companies["company-b"][""] = Grant{Allow, "m"} }, false},
-		{"different actions", func(m *Mandate) { m.Companies["company-b"]["cancel_policy"] = Grant{Ask, "m"} }, true},
-		{"unknown rule", func(m *Mandate) { m.Companies["company-b"]["read_claim"] = Grant{"yes", "m"} }, false},
-		{"empty rule", func(m *Mandate) { m.Companies["company-b"]["read_claim"] = Grant{"", "m"} }, false},
-		{"no meaning", func(m *Mandate) { m.Companies["company-b"]["read_claim"] = Grant{Allow, ""} }, false},
+		{"empty action name", func(m *Mandate) { m.Companies["company-b"][""] = Grant{Allow, "m", nil} }, false},
+		{"different actions", func(m *Mandate) { m.Companies["company-b"]["cancel_policy"] = Grant{Ask, "m", nil} }, true},
+		{"unknown rule", func(m *Mandate) { m.Companies["company-b"]["read_claim"] = Grant{"yes", "m", nil} }, false},
+		{"empty rule", func(m *Mandate) { m.Companies["company-b"]["read_claim"] = Grant{"", "m", nil} }, false},
+		{"a payment", limited(Allow, 100, 500), true},
+		{"a payment, always alone", limited(Allow, 500, 500), true},
+		{"a payment, always asked", limited(Ask, 0, 500), true},
+		{"alone over the most", limited(Allow, 501, 500), false},
+		{"no most", limited(Ask, 0, 0), false},
+		{"negative", limited(Ask, -1, 500), false},
+		{"allowed, but nothing alone", limited(Allow, 0, 500), false},
+		{"asked, but something alone", limited(Ask, 100, 500), false},
+		{"no meaning", func(m *Mandate) { m.Companies["company-b"]["read_claim"] = Grant{Allow, "", nil} }, false},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -94,4 +104,8 @@ func TestValidate(t *testing.T) {
 			}
 		})
 	}
+}
+
+func limited(rule Rule, alone, most money.Amount) func(*Mandate) {
+	return func(m *Mandate) { m.Companies["company-b"]["pay"] = Grant{rule, "m", &Limit{alone, most}} }
 }

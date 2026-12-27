@@ -59,6 +59,14 @@ func (m Mandate) validate(now time.Time) error {
 			if grant.Meaning == "" {
 				return fmt.Errorf("%w: the meaning of %q is missing", ErrInvalid, action)
 			}
+			if l := grant.Limit; l != nil {
+				if l.Alone < 0 || l.Most <= 0 || l.Alone > l.Most {
+					return fmt.Errorf("%w: the limits of %q do not make sense", ErrInvalid, action)
+				}
+				if (grant.Rule == Allow) != (l.Alone > 0) {
+					return fmt.Errorf("%w: the rule of %q and its limit do not say the same", ErrInvalid, action)
+				}
+			}
 		}
 	}
 	if !m.ExpiresAt.After(now) {
