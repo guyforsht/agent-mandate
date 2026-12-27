@@ -34,14 +34,16 @@ services:
   # and opening them to everyone on this computer would be worse. See docs/decisions.md.
   broker-keys:
     image: busybox:1.37
-    # The old copy is deleted first, so a missing file stops the broker.
+    # The old copy is deleted first, so a missing file stops the broker. Only companies.json may be
+    # missing: then no company can read its alerts.
     command:
       - sh
       - -c
       - >-
-        umask 077 && cd /broker-keys && rm -f signing.key people.json &&
+        umask 077 && cd /broker-keys && rm -f signing.key people.json companies.json &&
         cp /host-keys/signing.key /host-keys/people.json . &&
-        chmod 400 signing.key people.json && chown 65534:65534 signing.key people.json
+        if [ -e /host-keys/companies.json ]; then cp /host-keys/companies.json .; fi &&
+        chmod 400 *.key *.json && chown 65534:65534 *.key *.json
     volumes:
       - ${KEYS_DIR:-../../keys}:/host-keys:ro # the demo uses its own keys
       - broker-keys:/broker-keys
