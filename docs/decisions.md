@@ -216,3 +216,25 @@ We did not save the version of the policy in the mandate and look up the old rul
 file, and a lost file is one more way to fail. Price: every old mandate is denied and has to be given again, the
 request to `POST /mandates` changed, and a mandate is longer. After a company becomes less strict, the person has to
 give a new mandate to be asked less.
+
+## A company reads alerts about attacks on it, and the broker does not block by itself
+
+The log already had the signs of an attack, but nobody was told. Now a company can ask with `GET /alerts`, and the broker looks for
+three signs in its log: a proof that was used again, a mandate that was used without the agent's key, and 5 denials of one agent in
+10 minutes.
+
+- **Only requests that the agent signed count as its denials.** Otherwise a thief with a copy of the mandate could make an honest
+  agent look guilty. An expired mandate is not counted, because the expiry is checked before the signature of the agent. Price: we say nothing about
+  someone who keeps trying an expired mandate.
+- **An alert blocks nothing.** With an automatic block, a false alert would stop an honest agent. Price: someone has to read and act.
+- **The company is known only from its secret,** which is not the secret of a person. It cannot write another company's name. Price: one
+  more secret to guard. We did not choose a local script for whoever runs the broker, because then the company gets nothing.
+- **Each company sees another name for the same mandate,** so two companies cannot compare ids and find a shared customer. Price: they could
+  still guess it from the time of the alerts, and whoever runs the broker has to compute the name to find the mandate.
+- **Alerts are computed when a company asks,** and are not saved. The path of a request did not change. Price: nobody is told at the
+  moment of the attack. Reading a day with 172,800 denials, the most that one address can cause, took 0.24 seconds in a cloud container, and the broker
+  decides nothing else during that time.
+- **The numbers 5 and 10 are a guess.** They were not measured on real agents. Whoever stays under them is not found.
+- **A copied request that is sent again after more than a minute gives no alert.** It is denied as too old, and an honest agent with a wrong clock
+  looks the same.
+- **Mandates that are not ours give no alert.** Anyone can send thousands of them, and could then flood the company.

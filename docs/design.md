@@ -220,6 +220,7 @@ The simple principle:
 | Two rounds of attacks, with fixes, and one experiment with approvals | `main` |
 | A key for each agent, so that a stolen mandate alone does not work | `main` |
 | Separate rules for each company in `policy.json` | `main` |
+| Alerts for a company about signs of an attack on it | `main` |
 | The action list of a company, and a person who chooses from it, see section 3 | idea |
 | Different actions for each company in one mandate, and a less strict rule only for new mandates | `main` |
 | Rules that a company sends by itself, a guard for each company, passkeys, HTTPS | idea |
@@ -403,6 +404,11 @@ too. This is what we tried, with our own scripts. We never ran a real attack too
 | Uses a mandate after a revoke | Denied | Attempts 6 and 8 |
 | **Controls the real agent, with its key** | **Works.** The guard cannot tell. The damage is limited to the actions, companies and time in the mandate, and sensitive actions still wait for the person | Attempt 11 |
 
+**The company is told about some of these.** It asks the broker with a secret of its own (`GET /alerts`), and gets signs of an attack
+from the last day: a proof that was used again, a mandate that was used without the agent's key, and many denials of one agent. The
+alerts come from the log, and they block nothing. A thief who has only the mandate cannot make the agent look guilty, because only requests
+that the agent signed count as its denials. A company sees only its own alerts, without the name of the person.
+
 This is not a list of things that always worked. In attempt 3 an agent could ask the lab for a run with a wide mandate, and
 attempt 8 found nine more faults, such as a request that passed after a revoke. All of them were fixed, and the
 attacks were run again. The attacker and the fixes have the same author, so there may be faults that we did not think of.
@@ -413,6 +419,7 @@ attacks were run again. The attacker and the fixes have the same author, so ther
 | --- | --- | --- |
 | Signing key | `keys/signing.key` | The broker does not start. With a new key, every old mandate stops working |
 | Hashes of the secrets | `keys/people.json` | The broker does not start. Everyone needs a new secret |
+| Hashes of the secrets of companies | `keys/companies.json` | No company can read its alerts. Requests are checked as usual |
 | Revokes | SQLite | **Revoked mandates work again,** until they expire |
 | Proofs that were used in the last minute | SQLite | A copied request can be sent again, for up to a minute |
 | Approvals | SQLite | Waiting questions disappear, and nothing is sent |

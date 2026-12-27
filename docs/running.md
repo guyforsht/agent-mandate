@@ -67,6 +67,33 @@ could not be checked. If the claim changes before you answer, a yes is not carri
 each action of each company. After a change, start the broker again with `up -d --build`.
 A rule that became less strict counts only for new mandates.
 
+### See the alerts of a company
+
+A company reads signs of an attack on it from the last 24 hours, with a secret of its own. Create the secret, and start the
+broker again so that it knows it:
+
+```bash
+go run ./scripts/addcompany company-a
+docker compose -f deploy/compose/compose.yaml up -d --build --force-recreate
+```
+
+To see an alert, send a request with a mandate and without a proof, as a thief would. Then ask as company-a:
+
+```bash
+curl -s -X POST localhost:8080/companies/company-a/actions/read_claim \
+  -H "Authorization: Bearer $(jq -r .mandate secrets/mandate.json)"
+curl -s localhost:8080/alerts -H "Authorization: Bearer $(cat secrets/company-a.alerts.secret)" | jq
+```
+
+| Alert | When | What it may mean |
+| --- | --- | --- |
+| `proof used again` | Once is enough | Someone copied a request and sent it again. The agent may be honest |
+| `mandate used without the agent's key` | Once is enough | The mandate was stolen. The agent may be honest |
+| `many denials` | 5 in 10 minutes, all signed by the agent | The agent keeps asking for what it may not do, or it has a bug |
+
+`mandate` in the answer is not the id of the mandate. It is a name that only this company sees. An empty list means that
+nothing was found, and not that nothing happened. Without `keys/companies.json` the broker works as usual, and nobody can read alerts.
+
 ### Let an agent use the mandate
 
 Give a new mandate first, because the last step revoked it. This agent has no AI. It asks for two

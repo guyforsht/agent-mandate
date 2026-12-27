@@ -1,6 +1,7 @@
 # Threat model
 
 What Sayag protects, from whom, and what it does not stop. Written on 2026-12-27, for the code of commit `8bc0344`.
+The alerts for companies (`GET /alerts`) were added on the same day: P7, T15, N10 and point 4 in section 6.
 
 It is for a company that thinks about putting this guard in front of its service, and for anyone who reviews the project. **This
 is a learning project, and it is not ready for real customers.** The reasons are in [section 5](#5-what-is-not-solved).
@@ -18,6 +19,7 @@ in it, with the attack and the fix, are in [three-flaws.md](three-flaws.md).
 | P4 | **The signing key and the secrets of people** | Anyone can write a mandate for anyone |
 | P5 | **The audit log** | Nobody knows what happened |
 | P6 | **The service itself** | Every agent stops, because a check that cannot be done is a no |
+| P7 | **The alerts of a company, and the secret that opens them** | A stranger learns when the company is attacked, but gets no name of a customer. The secret opens nothing else |
 
 ## 2. Where trust changes
 
@@ -72,7 +74,7 @@ it. If both sides have to rely on the mandate, the company must not hold the key
 | A2 | **A stranger** | Access to the broker's address, and nothing else |
 | A3 | **A thief on the way** | A copy of a mandate or of whole requests |
 | A4 | **Whoever broke into the agent's container** | The mandate and the agent's key |
-| A5 | **A dishonest company,** or one that was broken into | Its own network with the broker, and its answers |
+| A5 | **A dishonest company,** or one that was broken into | Its own network with the broker, its answers, and the secret for its own alerts |
 | A6 | **Another customer** | Their own secret and mandates |
 
 **Not covered:** someone who controls the broker or the person's computer, whoever manages the Docker host or the Kubernetes
@@ -100,6 +102,7 @@ The type is from STRIDE: **S**poofing, **T**ampering, **R**epudiation, **I**nfor
 | T12 | Revokes or approves for someone else | A6 | S, D | A revoke counts only for the person who gave the mandate. An approval is found only for its own person | Attempt 8, `TestRevoke`, `TestWhoMayAnswer` |
 | T13 | Acts without a trace | A1, A4 | R | No log line, no action | `TestLogIsDown`, `TestLogIsDownWhenAsking` |
 | T14 | Fills the log, or asks the person until they give up | A1, A2, A4 | D | A limit for each address, time limits, and 5 questions an hour for each mandate. **Only slows it down,** see N6 | Attempt 8, `TestLimit`, `TestAgentCannotFloodThePerson` |
+| T15 | Learns from the alerts about another company, or who the person is | A5 | I | The company is known only from its secret. An alert has no person and no mandate id, and the name of a mandate is different at each company. **The times can still be compared** | `TestCompanySeesOnlyItsOwnAlerts`, `TestWhoMayReadAlerts` |
 
 **The checker and the builder are the same.** We wrote the attacks and the fixes, so there may be flaws that we did not think of.
 No outside person tested it.
@@ -119,7 +122,7 @@ The order is our opinion of the risk **if this were used with real customers**. 
 | N7 | **The company lies.** It says that a claim is closed, or does something else than it was asked | Medium | The log says what was allowed. For an approved request, also the status that the company answered | A signed answer. It proves what was said, not that it is true |
 | N8 | **Data leaves through the Gemini agent,** to any site on port 443, or hidden in DNS questions | Medium | The agent knows only what its mandate lets it read | A proxy that allows only known names |
 | N9 | **An old backup of the database** forgets the revokes that came after it | Medium | An empty file stops the broker. An old one does not | Save revokes in a second place |
-| N10 | **Nobody is told about an attack.** The log shows it, but only to someone who reads it | Medium | Every denied request has a reason | Alerts from the log |
+| N10 | **Nobody is told at the moment of an attack,** and a slow or careful attacker gives no alert at all | Medium | A company can ask for its alerts from the last 24 hours. They find a proof that was used again, a mandate without the agent's key, and 5 denials in 10 minutes | Send alerts out, and measure the numbers on real agents |
 
 ## 6. What a company would have to do
 
@@ -128,8 +131,9 @@ The guard protects a company only if these are true. The first one matters most,
 1. **No way around.** The service for agents accepts connections only from the broker. Test it: a request from any other place must fail.
 2. **The right rules.** In `policy.json`, an action that cannot be undone needs `ask`. An action that is not there is denied.
 3. **A safe database.** Its list of revokes must not be lost, and a restore from a backup must not bring back an old list.
-4. **Someone reads the log.** These reasons on a real mandate may mean a theft: `the request is not signed by the agent's key`,
-   `the proof was already used` and `the proof belongs to another request`. An error in an agent can look the same.
+4. **Someone asks for the alerts.** The broker does not send them, so the company has to ask `GET /alerts` often, with a secret of its own.
+   The first two kinds may mean that a mandate or a request was copied, and the agent may be honest. An error in an agent can look
+   like an attack. An empty list means that nothing was found, and not that nothing happened. See [running.md](running.md#see-the-alerts-of-a-company).
 
 ## 7. When to update this
 

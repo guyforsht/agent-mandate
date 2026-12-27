@@ -4,6 +4,8 @@
 #   kubectl -n agent-mandate create secret generic broker-keys \
 #     --from-file=keys/signing.key --from-file=keys/people.json
 #
+# Add --from-file=keys/companies.json if the companies may read their alerts.
+#
 # A Secret is encoded with base64, and that is not encryption: anyone who may read the Secret
 # can decode it. What protects the key is who may read it, and that only this pod mounts it.
 
