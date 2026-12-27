@@ -12,10 +12,8 @@ import (
 	"agent-mandate/internal/person"
 	"agent-mandate/internal/policy"
 	"agent-mandate/internal/store"
+	"agent-mandate/internal/web"
 )
-
-// maxBodySize is far more than a real request needs.
-const maxBodySize = 64 * 1024
 
 // broker holds what the handlers need to answer requests.
 type broker struct {
@@ -45,20 +43,20 @@ type verifyResponse struct {
 // It only answers. For an action that needs approval it says so, and the person is not asked.
 func (b *broker) handleVerify(w http.ResponseWriter, r *http.Request) {
 	var req verifyRequest
-	body, err := io.ReadAll(http.MaxBytesReader(w, r.Body, maxBodySize)) // all of it, because it is signed
+	body, err := io.ReadAll(http.MaxBytesReader(w, r.Body, web.MaxBodySize)) // all of it, because it is signed
 	if err == nil {
 		err = json.Unmarshal(body, &req)
 	}
 	if err != nil {
 		const reason = "request is not valid JSON"
 		b.logDecision("", "", "", policy.Decision{Reason: reason})
-		writeJSON(w, http.StatusBadRequest, verifyResponse{Reason: reason})
+		web.WriteJSON(w, http.StatusBadRequest, verifyResponse{Reason: reason})
 		return
 	}
 
 	m, fromMandate := mandate.Check(signedRequest(r, body, req.Mandate, req.Company, req.Action), b.publicKey, b.db)
 	decision := b.logDecision(m.ID, req.Company, req.Action, b.policy.Decide(fromMandate, req.Company, req.Action))
-	writeJSON(w, http.StatusOK, verifyResponse{Allowed: decision.Outcome == policy.Allow, Reason: decision.Reason})
+	web.WriteJSON(w, http.StatusOK, verifyResponse{Allowed: decision.Outcome == policy.Allow, Reason: decision.Reason})
 }
 
 // logDecision records a decision and returns the one to act on. Every decision must be in the
@@ -73,12 +71,4 @@ func (b *broker) logDecision(mandateID, company, action string, d policy.Decisio
 		return policy.Decision{Reason: "cannot log the decision"}
 	}
 	return d
-}
-
-func writeJSON(w http.ResponseWriter, status int, value any) {
-	w.Header().Set("Content-Type", "application/json")
-	w.WriteHeader(status)
-	if err := json.NewEncoder(w).Encode(value); err != nil {
-		log.Printf("write response: %v", err)
-	}
 }

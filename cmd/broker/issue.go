@@ -11,6 +11,7 @@ import (
 
 	"agent-mandate/internal/mandate"
 	"agent-mandate/internal/policy"
+	"agent-mandate/internal/web"
 )
 
 // issueRequest has no person field: the person comes only from the secret.
@@ -26,10 +27,6 @@ type issueResponse struct {
 	Mandate string `json:"mandate"`
 }
 
-type errorResponse struct {
-	Error string `json:"error"`
-}
-
 // handleIssue answers POST /mandates: a person gives a mandate to an agent.
 func (b *broker) handleIssue(w http.ResponseWriter, r *http.Request) {
 	name, ok := b.identify(r)
@@ -39,7 +36,7 @@ func (b *broker) handleIssue(w http.ResponseWriter, r *http.Request) {
 	}
 
 	var req issueRequest
-	decoder := json.NewDecoder(http.MaxBytesReader(w, r.Body, maxBodySize))
+	decoder := json.NewDecoder(http.MaxBytesReader(w, r.Body, web.MaxBodySize))
 	decoder.DisallowUnknownFields() // a misspelled field must not be ignored in silence
 	if err := decoder.Decode(&req); err != nil {
 		b.refuse(w, http.StatusBadRequest, "issue", name, "request is not valid JSON or has an unknown field")
@@ -71,16 +68,16 @@ func (b *broker) handleIssue(w http.ResponseWriter, r *http.Request) {
 	}
 	if err != nil {
 		log.Printf("issue mandate: %v", err)
-		writeJSON(w, http.StatusInternalServerError, errorResponse{"could not issue the mandate"})
+		web.WriteError(w, http.StatusInternalServerError, "could not issue the mandate")
 		return
 	}
 	// A mandate that is not in the log is not handed out.
 	if err := b.audit.Issued(id, name, req.Agent); err != nil {
 		log.Printf("log issue: %v", err)
-		writeJSON(w, http.StatusInternalServerError, errorResponse{"could not issue the mandate"})
+		web.WriteError(w, http.StatusInternalServerError, "could not issue the mandate")
 		return
 	}
-	writeJSON(w, http.StatusCreated, issueResponse{ID: id, Mandate: token})
+	web.WriteJSON(w, http.StatusCreated, issueResponse{ID: id, Mandate: token})
 }
 
 // withRules adds to each action that the person chose the rule that the company has for it now. An
@@ -108,7 +105,7 @@ func (b *broker) refuse(w http.ResponseWriter, status int, operation, person, re
 	if err := b.audit.Refused(operation, person, reason); err != nil {
 		log.Printf("log refusal: %v", err)
 	}
-	writeJSON(w, status, errorResponse{reason})
+	web.WriteError(w, status, reason)
 }
 
 // identify finds who sent the request, from the header "Authorization: Bearer <secret>".

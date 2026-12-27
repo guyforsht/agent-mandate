@@ -10,9 +10,11 @@ import (
 	"testing"
 
 	"agent-mandate/internal/audit"
+	"agent-mandate/internal/details"
 	"agent-mandate/internal/detect"
 	"agent-mandate/internal/person"
 	"agent-mandate/internal/policy"
+	"agent-mandate/internal/web"
 )
 
 const (
@@ -119,7 +121,7 @@ func TestAlertManyDenials(t *testing.T) {
 		{name: "wrong address", path: addressPath, body: `{"ADDRESS":"x"}`, reason: "the details must be {"},
 		{name: "no object", path: addressPath, body: `[]`, reason: "the details must be a JSON object"},
 		{name: "no JSON", path: addressPath, body: `{`, reason: "the details are not valid JSON"},
-		{name: "too long", path: addressPath, body: `{"address":"` + strings.Repeat("x", maxDetails) + `"}`, reason: "too long"},
+		{name: "too long", path: addressPath, body: `{"address":"` + strings.Repeat("x", details.Max) + `"}`, reason: "too long"},
 		{name: "asks again after a no", path: cancelPath, reason: "the person refused",
 			prepare: func(b *broker, _, token string) {
 				var asked waitingResponse
@@ -138,7 +140,7 @@ func TestAlertManyDenials(t *testing.T) {
 					t.Fatalf("alerts after %d denials: %+v", i, got)
 				}
 				rec := post(b, tt.path, "Bearer "+token, tt.body)
-				var answer errorResponse
+				var answer web.Error
 				json.Unmarshal(rec.Body.Bytes(), &answer)
 				if !strings.Contains(answer.Error, tt.reason) {
 					t.Fatalf("answer = %s, want %q", rec.Body, tt.reason)

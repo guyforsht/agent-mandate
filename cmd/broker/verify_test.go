@@ -12,6 +12,7 @@ import (
 
 	"agent-mandate/internal/audit"
 	"agent-mandate/internal/mandate"
+	"agent-mandate/internal/web"
 )
 
 func TestVerifyEndpoint(t *testing.T) {
@@ -56,7 +57,7 @@ func TestVerifyEndpoint(t *testing.T) {
 		{"revoked", body("m-revoked", "company-a", "read_claim"), 200, verifyResponse{false, "mandate revoked"}},
 		{"empty object", `{}`, 200, verifyResponse{false, "mandate is not valid"}},
 		{"not JSON", `hello`, 400, verifyResponse{false, "request is not valid JSON"}},
-		{"too large", `{"mandate":"` + strings.Repeat("a", maxBodySize) + `"}`, 400, verifyResponse{false, "request is not valid JSON"}},
+		{"too large", `{"mandate":"` + strings.Repeat("a", web.MaxBodySize) + `"}`, 400, verifyResponse{false, "request is not valid JSON"}},
 	}
 
 	for _, tt := range tests {

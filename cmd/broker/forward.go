@@ -8,10 +8,13 @@ import (
 	"net/http"
 	"net/url"
 	"strings"
+	"time"
 
+	"agent-mandate/internal/details"
 	"agent-mandate/internal/mandate"
 	"agent-mandate/internal/policy"
 	"agent-mandate/internal/proof"
+	"agent-mandate/internal/web"
 )
 
 // handleForward answers POST /companies/{company}/actions/{action}: an agent asks for an
@@ -21,10 +24,10 @@ func (b *broker) handleForward(w http.ResponseWriter, r *http.Request) {
 	token, _ := strings.CutPrefix(r.Header.Get("Authorization"), "Bearer ")
 	// Before any check, because the agent decides how slowly the body arrives. Otherwise the
 	// mandate could be revoked in the meantime, and the request would still be sent.
-	body, bodyErr := io.ReadAll(http.MaxBytesReader(w, r.Body, maxBodySize))
+	body, bodyErr := io.ReadAll(http.MaxBytesReader(w, r.Body, web.MaxBodySize))
 	if bodyErr != nil { // the agent signed all of it, so part of it cannot be checked
 		decision := b.logDecision("", company, action, policy.Decision{Reason: "cannot read the request body"})
-		writeJSON(w, http.StatusBadRequest, errorResponse{decision.Reason})
+		web.WriteError(w, http.StatusBadRequest, decision.Reason)
 		return
 	}
 
@@ -33,23 +36,23 @@ func (b *broker) handleForward(w http.ResponseWriter, r *http.Request) {
 	if _, known := b.companies[company]; fromMandate.Allowed && !known {
 		decision = policy.Decision{Reason: "unknown company"}
 	}
-	status, details := http.StatusForbidden, ""
+	status, content := http.StatusForbidden, ""
 	if decision.Outcome != policy.Deny {
 		var err error
-		if details, err = checkDetails(action, body); err != nil {
+		if content, err = details.Check(action, body); err != nil {
 			status, decision = http.StatusBadRequest, policy.Decision{Reason: err.Error()}
 		}
 	}
 	if decision.Outcome == policy.NeedsApproval {
-		b.askPerson(w, r, m, company, action, details)
+		b.askPerson(w, r, m, company, action, content)
 		return
 	}
 	decision = b.logDecision(m.ID, company, action, decision)
 	if decision.Outcome != policy.Allow {
-		writeJSON(w, status, errorResponse{decision.Reason})
+		web.WriteError(w, status, decision.Reason)
 		return
 	}
-	b.send(r.Context(), w, m.Person, company, action, []byte(details))
+	b.send(r.Context(), w, m.Person, company, action, []byte(content))
 }
 
 // signedRequest collects what Check needs.
@@ -72,14 +75,14 @@ func (b *broker) send(ctx context.Context, w http.ResponseWriter, person, compan
 	req, err := http.NewRequestWithContext(ctx, http.MethodPost, target, bytes.NewReader(body))
 	if err != nil {
 		log.Printf("forward to %s: %v", company, err)
-		writeJSON(w, http.StatusInternalServerError, errorResponse{"could not ask the company"})
+		web.WriteError(w, http.StatusInternalServerError, "could not ask the company")
 		return 0
 	}
 	req.Header.Set("Content-Type", "application/json")
 	resp, err := companyClient.Do(req)
 	if err != nil {
 		log.Printf("forward to %s: %v", company, err)
-		writeJSON(w, http.StatusBadGateway, errorResponse{"the company did not answer"})
+		web.WriteError(w, http.StatusBadGateway, "the company did not answer")
 		return 0
 	}
 	defer resp.Body.Close()
@@ -87,14 +90,17 @@ func (b *broker) send(ctx context.Context, w http.ResponseWriter, person, compan
 	// say what happened to a request that the person approved.
 	if resp.StatusCode < 200 || resp.StatusCode > 599 {
 		log.Printf("forward to %s: status %d", company, resp.StatusCode)
-		writeJSON(w, http.StatusBadGateway, errorResponse{"the answer of the company is not valid, so it is not known what happened"})
+		web.WriteError(w, http.StatusBadGateway, "the answer of the company is not valid, so it is not known what happened")
 		return 0
 	}
 
 	w.Header().Set("Content-Type", resp.Header.Get("Content-Type"))
 	w.WriteHeader(resp.StatusCode)
-	if _, err := io.Copy(w, io.LimitReader(resp.Body, maxBodySize)); err != nil {
+	if _, err := io.Copy(w, io.LimitReader(resp.Body, web.MaxBodySize)); err != nil {
 		log.Printf("answer from %s: %v", company, err)
 	}
 	return resp.StatusCode
 }
+
+// companyClient sends requests to companies.
+var companyClient = web.NewClient(5 * time.Second)
