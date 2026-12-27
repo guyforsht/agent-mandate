@@ -155,6 +155,9 @@ attempt 11 there.
 
 ## What it does not solve
 
+The attackers, what stops each one and the open risks in order are in the [threat model](docs/threat-model.md). Three of the flaws
+that we found, with the attack and the fix, are in [three flaws](docs/three-flaws.md).
+
 - **A thief with the mandate and the agent's key is the agent.** Both are in the agent's container, so
   whoever breaks into it gets both. They work until the mandate expires or is revoked. The key helps when only
   the mandate leaks, or a request is copied on the way.

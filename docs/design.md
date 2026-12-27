@@ -11,6 +11,7 @@ This is a map, not a copy of the other documents:
 | Why was it built this way, and what did we give up? | [decisions.md](decisions.md) |
 | What happened when we attacked it? | [findings.md](findings.md) |
 | What would a real product need? | [scaling.md](scaling.md) |
+| Who may attack it, and what is not solved? | [threat-model.md](threat-model.md), and [three flaws](three-flaws.md) that we found |
 
 Everything here is on `main`, except what is marked as an **idea**. An idea has no code.
 
