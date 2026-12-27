@@ -22,6 +22,8 @@ because passkeys need a user interface, and the demo has to run from a script.
 
 ## One signing key, held by the broker
 
+*Changed on 2026-12-27: the authority holds it now, see "The broker cannot sign" at the end.*
+
 People and agents never receive it. Tradeoff: whoever steals it can forge a mandate for anyone.
 
 ## A mandate lives for 30 days at most
@@ -238,3 +240,25 @@ three signs in its log: a proof that was used again, a mandate that was used wit
 - **A copied request that is sent again after more than a minute gives no alert.** It is denied as too old, and an honest agent with a wrong clock
   looks the same.
 - **Mandates that are not ours give no alert.** Anyone can send thousands of them, and could then flood the company.
+
+## The broker cannot sign: a separate authority
+
+One program signed mandates and also checked them, so whoever ran it or broke into it could write a mandate for anyone. If a company should run the
+guard, that is not acceptable. Now `cmd/authority` has the signing key, the people, the revokes and the questions, and `cmd/broker` has only the public key.
+
+- **One broker first.** We did not start with a broker for each company, because that also needs certificates and a name of the guard in every
+  signature. Price: whoever breaks into the broker still reaches both companies.
+- **The broker asks the authority about a revoke on every request.** We did not save a copy of the list in the broker: then a revoke would work late,
+  or never if the copy is old. Price: if the authority stops, everything is denied, and each request waits for one more answer.
+- **The authority does not believe the question.** The broker sends the request as the agent signed it, and the authority checks it again and reads
+  the company and the action from the signed address. Price: the same checks run twice, and the claim is still believed.
+- **The yes is a signed approval, sent straight to the broker.** It holds the whole request, lives one minute and works once. We did not give it to the agent,
+  because then a tricked agent could keep it or choose when to use it. Price: the authority must be able to reach the broker.
+- **Every signed text has a type with a version,** such as `mandate.1`. One key signs mandates and approvals, and before this `mandate.Verify` accepted any
+  text that the key had signed. Google's AP2 also puts a version in its types. We took only that idea, and this is not compatible with AP2.
+- **Two databases and two logs.** The two programs should be able to run at two owners. Price: a "no" of the person is only in the log of the authority, and
+  a full story needs both logs.
+- **A question that already waits makes the broker read the claim again,** because only the authority knows that it waits. The person still sees one question, with the
+  first claim.
+
+Price of all of it: one more program to run, every old mandate stops working, and a new key pair is needed, because the old signing key was in the broker.

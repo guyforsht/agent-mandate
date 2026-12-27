@@ -1,12 +1,13 @@
 # Threat model
 
 What Sayag protects, from whom, and what it does not stop. Written on 2026-12-27, for the code of commit `8bc0344`.
-The alerts for companies (`GET /alerts`) were added on the same day: P7, T15, N10 and point 4 in section 6.
+The alerts for companies (`GET /alerts`) were added on the same day: P7, T15, N10 and point 4 in section 6. So was the split of signing from
+checking: section 2, T16, T17, N2, N11 and N12.
 
 It is for a company that thinks about putting this guard in front of its service, and for anyone who reviews the project. **This
 is a learning project, and it is not ready for real customers.** The reasons are in [section 5](#5-what-is-not-solved).
 
-The guard is called the **broker** in the code. How it works is in [design.md](design.md). Three of the flaws that we found
+The guard is called the **broker** in the code, and the program that signs mandates is the **authority**. How it works is in [design.md](design.md). Three of the flaws that we found
 in it, with the attack and the fix, are in [three-flaws.md](three-flaws.md).
 
 ## 1. What we protect
@@ -30,38 +31,46 @@ flowchart LR
         agent([Agent and its model])
     end
     subgraph trusted [Trusted completely]
-        broker[Broker<br/>signing key, database]
+        authority[Authority<br/>signing key, revokes]
     end
-    subgraph half [Trusted only for its own customers]
+    subgraph half [Trusted only for what happens at the companies]
+        broker[Broker<br/>public key]
+    end
+    subgraph own [Trusted only for its own customers]
         a[company-a]
         b[company-b]
     end
-    person -- "1: secret" --> broker
+    person -- "1: secret" --> authority
+    broker <-- "4: private network" --> authority
     agent -- "2: mandate and signature" --> broker
     broker -- "3: private network" --> a
     broker -- "3: private network" --> b
 ```
 
-1. **Person to broker.** Whoever has the secret is the person.
+1. **Person to authority.** Whoever has the secret is the person.
 2. **Agent to broker.** Nothing that the agent says is believed. The customer, the agent's key and the permissions come from the signed mandate.
 3. **Broker to company.** The company checks nothing and does what it is asked, so the network is the only protection here. In the
    other direction, the broker shows the person only words that it knows. It passes a company's answer to the agent without judging it,
    so hidden text can reach the agent (A1).
+4. **Broker and authority.** The authority believes the broker only about the claim. The rest of a question comes from the request that the
+   agent signed. The broker believes a yes only with the signature of the authority. The answer about a revoke has no signature, so there the
+   private network is the only protection (N11).
 
 ### If a company runs the broker
 
 A natural product is a guard that a company puts at its own entrance, while the person decides what their agent may do there. Who runs
-which part is not decided, see [design.md](design.md#not-decided-yet). It changes who has to trust whom, because **today one program does
-two jobs**: it signs mandates for people, and it checks them.
+which part is not decided, see [design.md](design.md#not-decided-yet). It changes who has to trust whom. Until 2026-12-27 one program did
+two jobs: it signed mandates for people, and it checked them. Now a separate program signs. **Both still run here, on one computer, with one
+broker for the two companies.**
 
-| | The company runs today's broker, with both jobs | The company runs only the check, and a separate service signs (idea) |
+| | Before: one program with both jobs | Now: the company could run only the check |
 | --- | --- | --- |
 | Can the company write a mandate that the person never gave? | **Yes.** It has the signing key | No. It has only the public key |
-| Can it answer "yes" in the person's name? | **Yes.** It controls the approvals and the log | Not if the person's answer is signed outside the company |
+| Can it answer "yes" in the person's name? | **Yes.** It controls the approvals and the log | No. The authority signs the answer, and asks only about a request that the agent signed |
 | Can it ignore a mandate, a revoke or a "no"? | Yes | **Still yes.** It controls its own service. A signed mandate only helps to show later what was allowed |
-| Does one revoke stop the agent everywhere? | No. Each company has its own list | Only if all the guards read one list |
-| What must the company trust? | Only itself | The signing service: that it knows who the person is, and signs only what they chose |
-| What must the person trust? | The company, for everything | The company for its own service, and the signing service for the rest |
+| Does one revoke stop the agent everywhere? | No. Each company has its own list | Yes, for honest guards. All of them would ask one authority |
+| What must the company trust? | Only itself | The authority: that it knows who the person is, and signs only what they chose |
+| What must the person trust? | The company, for everything | The company for its own service, and the authority for the rest |
 
 So the guard protects **the company from agents, and the person from their own agent**. It does not protect the person from the company that runs
 it. If both sides have to rely on the mandate, the company must not hold the key that signs it.
@@ -77,7 +86,7 @@ it. If both sides have to rely on the mandate, the company must not hold the key
 | A5 | **A dishonest company,** or one that was broken into | Its own network with the broker, its answers, and the secret for its own alerts |
 | A6 | **Another customer** | Their own secret and mandates |
 
-**Not covered:** someone who controls the broker or the person's computer, whoever manages the Docker host or the Kubernetes
+**Not covered:** someone who controls the authority or the person's computer, whoever manages the Docker host or the Kubernetes
 cluster, and an attack through a library or a base image that we use. The [lab](../lab) is also left out: it is a tool for experiments that
 holds a person's secret, and a company would not get it. We assume that Ed25519 and SHA-256 are not broken.
 
@@ -103,6 +112,8 @@ The type is from STRIDE: **S**poofing, **T**ampering, **R**epudiation, **I**nfor
 | T13 | Acts without a trace | A1, A4 | R | No log line, no action | `TestLogIsDown`, `TestLogIsDownWhenAsking` |
 | T14 | Fills the log, or asks the person until they give up | A1, A2, A4 | D | A limit for each address, time limits, and 5 questions an hour for each mandate. **Only slows it down,** see N6 | Attempt 8, `TestLimit`, `TestAgentCannotFloodThePerson` |
 | T15 | Learns from the alerts about another company, or who the person is | A5 | I | The company is known only from its secret. An alert has no person and no mandate id, and the name of a mandate is different at each company. **The times can still be compared** | `TestCompanySeesOnlyItsOwnAlerts`, `TestWhoMayReadAlerts` |
+| T16 | Uses the broker to write a mandate or a yes | A5, or whoever broke into the broker | S, E | The broker has only the public key. The authority reads the company and the action from the signed request, and not from the broker | `TestDishonestBrokerCannotInventAQuestion`, `TestBrokerDoesNotContainTheAuthority`, `scripts/demo.sh` |
+| T17 | Uses one signed text as another, or a yes twice | A3 to A5 | S, E | A type with a version in each signed text. A yes works once, for a minute | `TestVerifyOnlyMandates`, `TestVerifyRejects`, `TestApprovalWorksOnce` |
 
 **The checker and the builder are the same.** We wrote the attacks and the fixes, so there may be flaws that we did not think of.
 No outside person tested it.
@@ -114,7 +125,7 @@ The order is our opinion of the risk **if this were used with real customers**. 
 | # | What can happen | Risk | What limits it today | What would fix it |
 | --- | --- | --- | --- | --- |
 | N1 | **A stolen personal secret.** The thief issues mandates and approves requests as that person | High | It is random, and the broker stores only a hash | Passkeys |
-| N2 | **The broker is broken into.** It has the signing key, so the attacker can write any mandate, and change the log | High | Non-root user, and an image with no shell. In Kubernetes also read-only files and no capabilities. **Compose does not set these two for the broker** | Split signing from checking, and keep the key in a KMS |
+| N2 | **The broker is broken into.** The attacker can do anything at the companies behind it, ignore a revoke, lie about the claim, and change its log. They cannot write a mandate or a yes | High | Non-root user, and an image with no shell. In Kubernetes also read-only files and no capabilities. **Compose does not set these two for the broker** | A guard for each company, so that only one company is hurt |
 | N3 | **There is no HTTPS.** Someone on the way reads claims, mandates and also the person's secret. They can also stop a request, and send it first | High | The broker's port is open only on this computer | HTTPS |
 | N4 | **An agent that was broken into (A4) is the agent.** It can do what the mandate allows | Medium | Few actions, a short life, a yes for sensitive actions, and one revoke | Nothing fixes it completely |
 | N5 | **Allowed, but not what the person meant** (A1) | Medium | A yes for sensitive actions. A person can approve without reading | An open question, see [design.md](design.md#12-open-questions) |
@@ -123,6 +134,8 @@ The order is our opinion of the risk **if this were used with real customers**. 
 | N8 | **Data leaves through the Gemini agent,** to any site on port 443, or hidden in DNS questions | Medium | The agent knows only what its mandate lets it read | A proxy that allows only known names |
 | N9 | **An old backup of the database** forgets the revokes that came after it | Medium | An empty file stops the broker. An old one does not | Save revokes in a second place |
 | N10 | **Nobody is told at the moment of an attack,** and a slow or careful attacker gives no alert at all | Medium | A company can ask for its alerts from the last 24 hours. They find a proof that was used again, a mandate without the agent's key, and 5 denials in 10 minutes | Send alerts out, and measure the numbers on real agents |
+| N11 | **The authority is broken into, or someone answers in its place.** The first can write any mandate. The second can say "not revoked" | High | Agents and companies cannot reach it, and its container has read-only files and no capabilities. The answer about a revoke is not signed | Keep the key in a KMS, and certificates between the two programs |
+| N12 | **The authority stops, or is slow.** Then every request is denied, at every company | Medium | Nothing. It is the price of a revoke that works at once | More than one authority with a shared database |
 
 ## 6. What a company would have to do
 
@@ -130,7 +143,7 @@ The guard protects a company only if these are true. The first one matters most,
 
 1. **No way around.** The service for agents accepts connections only from the broker. Test it: a request from any other place must fail.
 2. **The right rules.** In `policy.json`, an action that cannot be undone needs `ask`. An action that is not there is denied.
-3. **A safe database.** Its list of revokes must not be lost, and a restore from a backup must not bring back an old list.
+3. **A safe database at the authority.** Its list of revokes must not be lost, and a restore from a backup must not bring back an old list.
 4. **Someone asks for the alerts.** The broker does not send them, so the company has to ask `GET /alerts` often, with a secret of its own.
    The first two kinds may mean that a mandate or a request was copied, and the agent may be honest. An error in an agent can look
    like an attack. An empty list means that nothing was found, and not that nothing happened. See [running.md](running.md#see-the-alerts-of-a-company).

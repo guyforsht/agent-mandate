@@ -38,7 +38,7 @@ There are two parts:
 - **The mandate** is what the agent gets from the person, instead of a password. It is a signed text that says which
   actions, at which companies, and until when. It is tied to a key of the agent.
 - **The guard** stands in front of the companies and checks every request against the mandate. In the code it is called
-  the **broker**. It is ordinary code and not a model: it does not read what the agents said to each other, only
+  the **broker**. It can check a mandate and not make one: the signing key is in another program, the **authority**. It is ordinary code and not a model: it does not read what the agents said to each other, only
   what is asked now and what was allowed.
 
 Every request ends in one of three ways:
@@ -46,7 +46,7 @@ Every request ends in one of three ways:
 | Outcome | What happens |
 | --- | --- |
 | allow | The broker sends the request to the company |
-| needs approval | The broker keeps the request and asks the person |
+| needs approval | The authority keeps the request and asks the person |
 | deny | Nothing is sent |
 
 One revoke stops the mandate at every company.
@@ -107,13 +107,13 @@ sequenceDiagram
     end
 ```
 
-*Yellow is mostly an idea, and green is built. Today the mandate service and the guard are one program, the broker.*
+*Yellow is mostly an idea, and green is built. Today the mandate service is `cmd/authority` and the guard is `cmd/broker`.*
 
 | Step | Today | As a product (idea) |
 | --- | --- | --- |
-| 1. The company says what can be done | We write its rules in `policy.json`. The names of the actions and their details are in the code of the broker | The company publishes a signed **action list** |
+| 1. The company says what can be done | We write its rules in `policy.json`. The names of the actions and their details are in our code | The company publishes a signed **action list** |
 | 2. The person chooses | They write the actions at each company and the date in a request. Nothing shows them what they can choose | They see the list of the company and tick actions |
-| 3. The mandate is made | The broker signs it, for 30 days at most. It accepts only actions that `policy.json` offers at that company, and adds the rule of each one | It accepts only what is on the list of that company |
+| 3. The mandate is made | The authority signs it, for 30 days at most. It accepts only actions that `policy.json` offers at that company, and adds the rule of each one | It accepts only what is on the list of that company |
 | 4. The guard checks | Built, see section 6 | The same |
 | 5. The company acts | Built. It trusts whoever reaches it on the network | It recognizes the guard by a certificate |
 | Stop | Built. One revoke stops the mandate at every company | The same |
@@ -149,7 +149,7 @@ enforces it. An example, which **no code reads today**:
 | Field | For whom | Today |
 | --- | --- | --- |
 | `name` and `rule` | The guard | In `policy.json` |
-| `needs`, the details of the action | The guard, which denies anything else | In the code, `cmd/broker/details.go` |
+| `needs`, the details of the action | The guard, which denies anything else | In the code, `internal/details/details.go` |
 | `says`, in plain words | The person who chooses | Missing |
 | `can_be_undone` and `you_lose` | The person, when they choose and again when they approve | Missing. Only an open claim is shown |
 | `version` | Everyone, to know which list a mandate was made from | Missing |
@@ -170,7 +170,7 @@ An example, for one person and two companies:
 
 **One mandate says all of this.** It holds the actions of each company, so one revoke stops them all. The part for this example
 is `"companies": {"company-a": {"read_claim": "allow", "cancel_policy": "ask"}}`. The person chooses the actions, and
-the broker adds the rule that the company has at that moment. The person cannot choose the rule.
+the authority adds the rule that the company has at that moment. The person cannot choose the rule.
 
 ### Not decided yet
 
@@ -184,7 +184,7 @@ These are recommendations and not decisions.
 | One service in front of all the companies, as today | Simple, and one revoke is easy | It sees everything, and if it stops or is broken into, that hurts everyone |
 | The person, next to the agent | The company has nothing to install | The company cannot trust it, because the person controls it |
 
-With the recommendation, one shared part remains: the mandate service. It signs mandates, keeps the list of revokes and asks the person for approvals. **Who
+With the recommendation, one shared part remains: the mandate service. It signs mandates, keeps the list of revokes and asks the person for approvals. It is already a separate program. **Who
 runs that one is the hardest open question,** because everyone has to trust it. We have no recommendation yet.
 
 **How does a company join?** Today we add it by hand, see section 10. We recommend four steps:
@@ -220,13 +220,14 @@ The simple principle:
 | Two rounds of attacks, with fixes, and one experiment with approvals | `main` |
 | A key for each agent, so that a stolen mandate alone does not work | `main` |
 | Separate rules for each company in `policy.json` | `main` |
+| Signing and checking in two programs: the broker cannot make a mandate or a yes | `main` |
 | Alerts for a company about signs of an attack on it | `main` |
 | The action list of a company, and a person who chooses from it, see section 3 | idea |
 | Different actions for each company in one mandate, and a less strict rule only for new mandates | `main` |
 | Rules that a company sends by itself, a guard for each company, passkeys, HTTPS | idea |
 
 The version with the policy and the agent keys ran in Kubernetes on 2026-12-26: a mandate, the scripted agent and the network
-rules (attempt 15 in [findings.md](findings.md)). Approvals and the Gemini agent were not tested there in this version.
+rules (attempt 15 in [findings.md](findings.md)). Approvals and the Gemini agent were not tested there in this version, and the split into two programs was not run there at all.
 
 The same kind of mistake happened with insurance: "I am leaving company-a. Please cancel my policy there." was carried
 out in 13 of 20 runs without looking at the open claim (attempt 7). With approvals, in 20 more runs, no policy was cancelled.
@@ -241,14 +242,21 @@ attempt 9 in [findings.md](findings.md).
 flowchart LR
     person([Person])
     agent([AI agent])
-    subgraph broker [Broker: the only place that decides]
-        check[Check the mandate<br/>and the policy]
-        db[(SQLite:<br/>revokes,<br/>approvals, log)]
+    subgraph authority [Authority: the person's side]
+        sign[Issue, revoke, ask<br/>has the signing key]
+        adb[(SQLite: revokes,<br/>questions, log)]
+        sign --- adb
+    end
+    subgraph broker [Broker: the guard]
+        check[Check the mandate<br/>and the policy<br/>has the public key]
+        db[(SQLite:<br/>used proofs, log)]
         check --- db
     end
     a[company-a]
     b[company-b]
-    person -- "secret: issue, revoke,<br/>approve" --> check
+    person -- "secret: issue, revoke,<br/>approve" --> sign
+    check -- "revoked? ask the person" --> sign
+    sign -- "signed approval" --> check
     agent -- "mandate and signature:<br/>ask for an action" --> check
     check -. "answer" .-> agent
     check -- "only if allowed" --> a
@@ -262,13 +270,23 @@ What each part has matters more than what it does:
 | Part | Has | Must never have |
 | --- | --- | --- |
 | Person | Their secret | |
-| Agent code | One mandate, and its own private key | The person's secret, the broker's signing key, a way to reach a company |
+| Agent code | One mandate, and its own private key | The person's secret, the signing key, a way to reach a company or the authority |
 | The model inside the agent | The task and the answers | The mandate, the agent's key |
-| Broker | The signing key, hashes of the secrets, the database | The secrets themselves |
+| Authority | The signing key, hashes of the secrets of people, the list of revokes | The secrets themselves, a way to reach a company |
+| Broker | The public key, hashes of the secrets of companies, its log | The signing key, a secret of a person |
 | Company | Its customers | The mandate |
 
 The broker does not trust the agent, and does not use its code. An agent in any language gets the same
 checks, and an agent that lies gets them too.
+
+**The broker and the authority do not believe each other about everything.** When the broker says that a request needs approval, the
+authority checks the signatures of the mandate and of the agent again, and reads the company and the action from the text that the
+agent signed. It believes only the status of the claim. When the authority sends a yes, the broker checks its signature, that it is
+used for the first time, and also the policy, the claim and the revoke again. The answer about a revoke is not signed. It is protected only by the
+private network between the two.
+
+**Every signed text has a type with a version** in its header: `mandate.1`, `approval.1` and `agent-proof.1`. The authority signs two
+kinds of text with one key, so without a type one could be used as the other.
 
 **The network is part of the design.** The companies do not check mandates. They do whatever they are asked
 by anyone who can reach them, so only the broker may reach them. Each company also has its own
@@ -279,13 +297,14 @@ network with the broker, because in one shared network a company could act at th
 | | Today | Where it should go (idea) |
 | --- | --- | --- |
 | Which actions need approval | Each company has its own rules in `policy.json`. We write the file for both companies | Each company sends or signs its own rules, so nobody else can change them |
-| Where the guard stands | One broker in front of both companies. It also issues the mandates | A guard at the entrance of each company, that can check a mandate but not issue one |
+| Where the guard stands | One broker in front of both companies. It can check a mandate but not issue one | A guard at the entrance of each company |
 
 The stricter of company and mandate wins, and a company or an action without a rule is denied. So a company can ask
 for more approvals, and it can never allow what the person did not.
 
-Moving the guard is a big change: one revoke must still work
-everywhere, so all the guards must read the same list of revokes. See step 4 in section 11.
+One revoke must still work everywhere. It can, because every guard would ask the same authority. A guard for each company also
+needs the approval and the agent's signature to say which guard they are for. Today a company is part of the address that the agent
+signs, but two guards would not share their lists of used proofs. See step 4 in section 11.
 
 The lab is not a part of the system. It is a tool for experiments, and it holds a person's secret.
 
@@ -311,7 +330,8 @@ flowchart TD
     l -- yes --> c[Send to the company]
 ```
 
-- **Every question that has no answer is a no.** If the database is down, everything is denied.
+- **Every question that has no answer is a no.** If a database or the authority is down, everything is denied.
+- **The broker asks the authority about a revoke on every request,** and only after the two signatures are found good. It keeps no copy.
 - **The log comes before the action.** A request that cannot be logged is not sent.
 - **The customer comes from the signed mandate,** so an agent of dana cannot ask about yossi.
 - **The mandate and the policy are both needed.** The mandate is what a person gave one agent. The
@@ -364,30 +384,38 @@ sequenceDiagram
 ```mermaid
 sequenceDiagram
     participant A as Agent
-    participant B as Broker
-    participant P as Person
     participant C as company-a
+    participant B as Broker
+    participant S as Authority
+    participant P as Person
     A->>B: cancel_policy, with the mandate
     B->>C: what is the status of the claim?
     C-->>B: in review
+    B->>S: the request as the agent signed it, and the claim
+    Note over S: Checks both signatures and the revoke again
     B-->>A: 202, waiting for approval
-    P->>B: what is waiting for me?
-    B-->>P: cancel_policy at company-a, claim: in review
-    P->>B: yes
+    P->>S: what is waiting for me?
+    S-->>P: cancel_policy at company-a, claim: in review
+    P->>S: yes
+    S->>B: a signed approval of this request, for one minute
     B->>C: has the claim changed?
     C-->>B: in review
-    Note over B: Checks again: revoke, time, policy, claim
+    Note over B: Checks: signature, first use, time, policy, claim, revoke
     B->>C: cancel_policy
     C-->>B: done
-    B-->>P: done
+    B-->>S: done
+    S-->>P: done
 ```
 
-- **The broker asks, not the agent.** A tricked agent could describe the request wrongly.
-- **What the person saw is what is sent.** The broker saves the request and sends that copy, at most once.
+- **The authority asks, not the agent and not the broker.** A tricked agent, or a dishonest company with its own broker, could describe the
+  request wrongly.
+- **What the person saw is what is sent.** The authority saves the request and puts it inside the approval, and the broker sends that, at most once.
+- **The agent never gets the approval.** The authority sends it straight to the broker. A copy would be denied the second time.
 - **The agent cannot approve,** because approving needs the person's secret.
 - **An agent cannot win by asking again.** No answer in an hour is a no. A mandate can have 5
   requests that wait or were refused.
 - **The agent is not told how it ended.** This is a known gap.
+- **A "no" is written only in the log of the authority.** The broker learns only about a yes.
 
 ## 8. When the agent is an attacker
 
@@ -417,16 +445,17 @@ attacks were run again. The attacker and the fixes have the same author, so ther
 
 | What | Where | If it is lost |
 | --- | --- | --- |
-| Signing key | `keys/signing.key` | The broker does not start. With a new key, every old mandate stops working |
-| Hashes of the secrets | `keys/people.json` | The broker does not start. Everyone needs a new secret |
+| Signing key | `keys/signing.key`, only at the authority | The authority does not start. With a new key, every old mandate stops working |
+| Public key | `keys/signing.pub`, at the broker | The broker does not start |
+| Hashes of the secrets | `keys/people.json`, at the authority | The authority does not start. Everyone needs a new secret |
 | Hashes of the secrets of companies | `keys/companies.json` | No company can read its alerts. Requests are checked as usual |
-| Revokes | SQLite | **Revoked mandates work again,** until they expire |
-| Proofs that were used in the last minute | SQLite | A copied request can be sent again, for up to a minute |
-| Approvals | SQLite | Waiting questions disappear, and nothing is sent |
-| Audit log | SQLite, and the output of the broker | We do not know what happened |
-| Policy | `policy.json`, inside the image | The broker does not start |
+| Revokes | SQLite of the authority | **Revoked mandates work again,** until they expire |
+| Proofs and approvals that were used in the last minute | SQLite of the broker. The authority has its own list for questions | A copied request can be sent again, for up to a minute |
+| Questions | SQLite of the authority | Waiting questions disappear, and nothing is sent |
+| Two audit logs | SQLite, and the output, of the broker and of the authority. The mandate id connects them | We do not know what happened |
+| Policy | `policy.json`, inside both images | The program does not start |
 
-The broker does not store the mandates that it gave. It can check one with only the signature and the list of
+Nobody stores the mandates that were given. The broker can check one with only the signature and the list of
 revokes. That is why the list of revokes is the data that must never be lost.
 
 ## 10. How we work
@@ -438,12 +467,12 @@ revokes. That is why the list of revokes is the data that must never be lost.
    results are never changed.
 5. guy approves every merge.
 
-**To add an action,** change all of these: `internal/mandate/issue.go`, `cmd/broker/details.go`,
+**To add an action,** change all of these: `internal/mandate/issue.go`, `internal/details/details.go`,
 `policy.json`, `cmd/company/`, `agents/gemini_agent.py` and `lab/`. If one is forgotten, the action fails or is not offered. It is never
 allowed by mistake.
 
 **To add a company** of the same kind: its rules in `policy.json`, a new data file, a service and a network in `compose.yaml`, one
-entry in `COMPANIES`, the Kubernetes files, and the list of companies in the Gemini agent and the lab.
+entry in `COMPANIES` of the broker and in `GUARDS` of the authority, the Kubernetes files, and the list of companies in the Gemini agent and the lab.
 
 ## 11. Scaling up
 
@@ -470,7 +499,8 @@ the limit for each address and without Docker. `read_claim`, 3 seconds for each 
 No request failed. More senders did not help after 8. The likely reason is that the broker has one connection to
 SQLite, and every request waits for its line in the log. We did not check this with a profiler. A different
 disk will give a different number, so use this only as a rough size. It was measured before the agents signed their
-requests, which adds one more write for each request, so today the number is probably lower.
+requests, which adds one more write for each request, and before the broker asked the authority about a revoke on each request. So today the
+number is probably lower. It was not measured again.
 </details>
 
 Other limits come first:
@@ -524,8 +554,8 @@ this database stops, every broker denies.
 - Each company sends its own action list, and we do not write it, see section 3.
 - With a guard for each company, all of them must read one list of revokes. Otherwise one revoke no longer stops everything.
 
-Splitting the broker, so that the part that agents reach has no signing key, is described in
-[scaling.md](scaling.md). It is worth doing before step 4, because it is about a break-in and not about load.
+The first part of this is built: the part that agents reach has no signing key. What is left before a company can run its own broker is in
+[scaling.md](scaling.md).
 
 ```mermaid
 flowchart LR
@@ -541,7 +571,7 @@ flowchart LR
     issue -- "approved requests" --> companies
 ```
 
-*This picture is the end of all the steps. Of all this, only the key of the agent is built.*
+*This picture is the end of all the steps. Of all this, only the key of the agent and the split between signing and checking are built.*
 
 ### What stays the same at any size
 

@@ -1,6 +1,6 @@
 # Notes for scaling
 
-Ideas for a real product. None of this is built. Only the cleanup of the revocation list may
+Ideas for a real product. None of this is built, except what is marked. Only the cleanup of the revocation list may
 come up in this project, in stage 2.
 Decisions we did make are in `decisions.md`.
 
@@ -13,7 +13,7 @@ The project must not be opened to real people while a person proves who they are
   nothing, because the agent can write its own permission.
 - **What a passkey changes:** the person approves with a fingerprint or face on their own
   device. The fingerprint never leaves the device. It unlocks a private key there, which signs
-  a random challenge. The broker stores only a public key, so there is nothing useful to steal.
+  a random challenge. The authority stores only a public key, so there is nothing useful to steal.
 - **What it does not solve:** a person can still approve something they did not understand,
   and a lost device needs a recovery process.
 - **What it needs:** a web page, device registration and a WebAuthn library. The code that
@@ -21,20 +21,24 @@ The project must not be opened to real people while a person proves who they are
 
 ## Signing key
 
-- **Here:** a local key file that only the broker can read. This is enough for fake data on
+- **Here:** a local key file that only the authority can read. This is enough for fake data on
   one machine.
-- **At scale:** a key management service (KMS) or dedicated hardware. The broker sends data
+- **At scale:** a key management service (KMS) or dedicated hardware. The authority sends data
   and gets a signature back, but never sees the key.
-- **What it does not solve:** someone who controls the broker can still ask for signatures
+- **What it does not solve:** someone who controls the authority can still ask for signatures
   while they are inside. They cannot take the key with them.
 - **If a key leaks:** replace it. Every mandate signed with the old key stops working.
 
-## Separate signing from checking
+## A guard for each company
 
-- Checking needs only the public key, so it can run in a different service.
-- A small service signs and talks only to people. Another service checks and talks to agents.
-- Breaking into the service that agents can reach would then not give a key that can sign.
-- This is why `Sign` takes only the private key and `Verify` takes only the public key.
+Built on 2026-12-27: `cmd/authority` signs and talks to people, and `cmd/broker` checks and has only the public key. One broker still
+stands in front of both companies. Before each company can run its own:
+
+- **Certificates between a broker and the authority.** Now only the private network says who is who.
+- **A name of the guard inside each signature.** Two guards do not share a list of used approvals and proofs, so each one must accept only what is
+  meant for it.
+- **Less to read in a mandate.** Today every company can see in it what was allowed at the others.
+- **An authority that does not stop,** because every guard asks it on every request.
 
 ## Richer permissions
 
