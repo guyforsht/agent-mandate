@@ -23,8 +23,8 @@ const (
 	// MaxAge is how long a proof can be used, and also how far the two clocks may be apart.
 	MaxAge = time.Minute
 
-	tokenType = "agent-proof+jwt" // so that no other signed text can be used as a proof
-	maxID     = 64                // the broker saves the id, so it must not be long
+	tokenType = "agent-proof.1" // so that no other signed text can be used as a proof
+	maxID     = 64              // the broker saves the id, so it must not be long
 )
 
 // Errors that the agent may see. They do not say anything about the mandate.
