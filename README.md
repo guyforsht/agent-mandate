@@ -112,7 +112,7 @@ request to the company itself. No answer within an hour means no.
 
 A mandate is a JWT signed with Ed25519. It says who gave it, to which agent, which actions at each
 company, and until when. The broker adds the rule that the company has for each action at that moment, so a company that
-becomes less strict later does not change what the person agreed to. A stricter rule works at once. It also has the public key of the agent. The agent signs every
+becomes less strict later does not change what the person agreed to. A stricter rule works at once. The mandate also has the public key of the agent. The agent signs every
 request with its private key, so a copy of the mandate alone is useless. The companies know three actions: `read_claim`,
 `update_address` and `cancel_policy`.
 
@@ -221,6 +221,7 @@ The reasons and the price of each decision are in [docs/decisions.md](docs/decis
 - [x] Kubernetes on minikube, to demonstrate isolation
 - [x] A policy file, and approval by the person for some actions
 - [x] A key for each agent, so that a stolen mandate alone does not work
+- [x] Alerts for a company about signs of an attack
 - [x] Seven attempts to break it, and later attacks and experiments, with the results in [docs/findings.md](docs/findings.md)
 
 ## Where things are
