@@ -29,6 +29,8 @@ exist. Every company and customer in it is invented, and the companies here are 
   works once.
 - **Stops everything at once.** One revoke works at every company, also after a restart.
 - **Writes down every decision,** with its reason.
+- **Tells the person what was blocked.** One report for each agent says what it tried, and what it was allowed meanwhile. A "no, I did not ask
+  for this" revokes every mandate of that agent.
 - **Tells a company about signs of an attack.** For example, a mandate that was used without the key of its agent. Each company
   sees only what happened at its own door.
 

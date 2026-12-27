@@ -20,7 +20,7 @@ import (
 type Authority struct {
 	Key    ed25519.PrivateKey // signs mandates and approvals, and never leaves this program
 	People *person.List
-	DB     *store.Store // revokes, questions and the log of the person's side
+	DB     *store.Store // revokes, questions, reports and the log of the person's side
 	Audit  *audit.Log
 	Policy policy.Policy     // the rules that are written in a new mandate
 	Guards map[string]string // name of a company to the address of the broker in front of it
@@ -36,6 +36,9 @@ func (a *Authority) PeopleHandler() http.Handler {
 	mux.HandleFunc("GET /approvals", a.handleWaiting)
 	mux.HandleFunc("POST /approvals/{id}/approve", a.handleApprove)
 	mux.HandleFunc("POST /approvals/{id}/refuse", a.handleRefuse)
+	mux.HandleFunc("GET /reports", a.handleReports)
+	mux.HandleFunc("POST /reports/close", a.handleCloseReport)
+	mux.HandleFunc("POST /reports/revoke", a.handleRevokeReport)
 
 	free := func(r *http.Request) bool {
 		_, person := a.identify(r)
@@ -54,5 +57,6 @@ func (a *Authority) BrokerHandler() http.Handler {
 	mux := http.NewServeMux()
 	mux.HandleFunc("POST "+link.RevocationsPath, a.handleRevocation)
 	mux.HandleFunc("POST "+link.QuestionsPath, a.handleQuestion)
+	mux.HandleFunc("POST "+link.AttemptsPath, a.handleAttempt)
 	return mux
 }

@@ -54,16 +54,16 @@ broker --(revoked? ask the person)--> authority --(signed approval)--> broker
 | `internal/details/`, `internal/web/` | Which details an action needs, and HTTP code that both services use |
 | `internal/keyfile/` | Creates and loads the keys |
 | `internal/policy/`, `policy.json` | The rules of each company, and how they combine with a mandate |
-| `internal/store/`, `internal/audit/` | SQLite (revokes, approvals and events), and the audit log |
+| `internal/store/`, `internal/audit/` | SQLite (revokes, approvals, reports and events), and the audit log |
 | `internal/person/` | Recognizes a person by their secret |
 | `internal/detect/` | Finds signs of an attack in the log. It only reports, and never blocks |
-| `cmd/authority/` | The person's side, with the signing key. For people: `POST /mandates`, `/mandates/{id}/revoke`, `/approvals/{id}/approve` or `/refuse`, and `GET /approvals`. For brokers, on another port: `POST /revocations`, `/questions` |
+| `cmd/authority/` | The person's side, with the signing key. For people: `POST /mandates`, `/mandates/{id}/revoke`, `/approvals/{id}/approve` or `/refuse`, `GET /approvals`, and the reports about blocked requests: `GET /reports`, `POST /reports/close` or `/revoke`. For brokers, on another port: `POST /revocations`, `/questions`, `/attempts` |
 | `cmd/broker/` | The guard, with only the public key: `POST /verify`, `/companies/{company}/actions/{action}`, `/approvals`, and `GET /alerts` |
 | `cmd/company/` | One program, run twice as two fake insurance companies |
 | `cmd/agentsign/` | Runs next to an agent and signs its requests, because Python has no Ed25519 |
 | `agents/` | Python agents: a scripted one, and one that uses Gemini |
 | `lab/` | A local page for experiments. It holds a person's secret, so it is not part of the system |
-| `deploy/`, `scripts/` | Docker Compose, Kubernetes, the demo, the tools that create a key and a secret, and `approvals`, where a person answers |
+| `deploy/`, `scripts/` | Docker Compose, Kubernetes, the demo, the tools that create a key and a secret, and `approvals`, where a person answers questions and reports |
 
 - The layer stays a separate component from the agent. It must not depend on the agent's code,
   or on the agent behaving well.
@@ -107,6 +107,8 @@ hour is a no.
 - Every signed text has a type with a version, and only the expected type is accepted.
 - The agent never has the signing key, and the model never sees the mandate or the agent's key.
 - Companies are reachable only from the broker.
+- A report says "your agent" only about requests that the agent signed, and never shows text that the agent wrote. A report that
+  fails never changes a decision.
 - A company sees only its own alerts, and never who the person is.
 - Agent containers stay locked down: non-root user, read-only filesystem, no capabilities,
   `no-new-privileges`.

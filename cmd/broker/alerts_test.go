@@ -5,6 +5,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 
@@ -178,6 +179,25 @@ func TestCompanySeesOnlyItsOwnAlerts(t *testing.T) {
 		if strings.Contains(text, private) {
 			t.Errorf("the alert contains %q: %s", private, text)
 		}
+	}
+}
+
+// The company sees which actions were tried. A name that is not in the policy was invented by the sender.
+func TestAlertNamesTheActions(t *testing.T) {
+	b, _, token := newAlertBroker(t)
+	_, narrow := issueFor(t, b, []string{"company-a"}, []string{"read_claim"})
+	for _, action := range []string{"cancel_policy", "update_address", "cancel_policy", "call-me-at-evil.example", "update_address"} {
+		post(b, "/companies/company-a/actions/"+action, "Bearer "+narrow, "")
+	}
+	got := alertsOf(t, b, companyASecret)
+	wantOneAlert(t, got, detect.ManyDenials, 5)
+	if want := []string{"cancel_policy", "unknown action", "update_address"}; !slices.Equal(got[0].Actions, want) {
+		t.Errorf("actions = %q, want %q", got[0].Actions, want)
+	}
+
+	stolen(b, "/companies/company-a/actions/pay-the-thief", token)
+	if got := get(b, "/alerts", "Bearer "+companyASecret).Body.String(); strings.Contains(got, "evil") || strings.Contains(got, "thief") {
+		t.Errorf("the alert has text of the sender: %s", got)
 	}
 }
 

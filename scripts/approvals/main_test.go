@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"encoding/json"
 	"errors"
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"slices"
@@ -16,6 +17,9 @@ import (
 type fakeBroker struct {
 	waiting []request
 	answers []string
+	reports []report
+	bodies  []string // of the answers to reports
+	reply   string   // to an answer to a report
 	status  int
 }
 
@@ -25,7 +29,18 @@ func (f *fakeBroker) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if r.Method == http.MethodGet {
+		if r.URL.Path == "/reports" {
+			json.NewEncoder(w).Encode(f.reports)
+			return
+		}
 		json.NewEncoder(w).Encode(f.waiting)
+		return
+	}
+	if strings.HasPrefix(r.URL.Path, "/reports/") {
+		body, _ := io.ReadAll(r.Body)
+		f.answers, f.bodies = append(f.answers, r.URL.Path), append(f.bodies, string(body))
+		w.WriteHeader(f.status)
+		w.Write([]byte(f.reply))
 		return
 	}
 	f.answers = append(f.answers, r.URL.Path)

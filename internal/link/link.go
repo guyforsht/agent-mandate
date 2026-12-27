@@ -1,5 +1,5 @@
 // Package link is what the broker and the authority say to each other. The broker asks whether a mandate was
-// revoked, and passes on a question for the person. The authority sends back the signed answer.
+// revoked, passes on a question for the person, and tells what happened to a request. The authority sends back the signed answer.
 package link
 
 import (
@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"agent-mandate/internal/proof"
+	"agent-mandate/internal/store"
 	"agent-mandate/internal/web"
 )
 
@@ -20,6 +21,7 @@ import (
 const (
 	RevocationsPath = "/revocations"
 	QuestionsPath   = "/questions"
+	AttemptsPath    = "/attempts"
 )
 
 // ApprovalsPath is the address of the broker that only the authority uses.
@@ -55,6 +57,17 @@ type Question struct {
 // Asked is the answer when the question waits for the person.
 type Asked struct {
 	Request string `json:"request"`
+}
+
+// Attempt is a request of an agent, as it was signed, and what the broker did with it. The authority checks the
+// signatures again. It cannot check the result.
+type Attempt struct {
+	Method  string       `json:"method"`
+	URI     string       `json:"uri"`
+	Body    []byte       `json:"body"`
+	Mandate string       `json:"mandate"`
+	Proof   string       `json:"proof"`
+	Result  store.Result `json:"result"`
 }
 
 // Approval carries a signed yes.
@@ -111,6 +124,18 @@ func (c *Client) Ask(r proof.Request, signature, claim string) (string, error) {
 	return asked.Request, nil
 }
 
+// Report tells the authority what happened to a request.
+func (c *Client) Report(a Attempt) error {
+	status, reason, err := c.post(AttemptsPath, a, nil)
+	if err != nil {
+		return err
+	}
+	if status != http.StatusNoContent {
+		return fmt.Errorf("the authority did not accept the report, status %d %s", status, reason)
+	}
+	return nil
+}
+
 // post sends a value and reads the answer. The reason is the text of an answer that is an error.
 func (c *Client) post(path string, value, answer any) (status int, reason string, err error) {
 	data, err := json.Marshal(value)
@@ -130,6 +155,9 @@ func (c *Client) post(path string, value, answer any) (status int, reason string
 		var failed web.Error
 		json.Unmarshal(body, &failed) // without a reason it stays empty
 		return resp.StatusCode, failed.Error, nil
+	}
+	if resp.StatusCode == http.StatusNoContent {
+		return resp.StatusCode, "", nil
 	}
 	if err := json.Unmarshal(body, answer); err != nil {
 		return 0, "", errors.New("the answer of the authority is not valid JSON")
