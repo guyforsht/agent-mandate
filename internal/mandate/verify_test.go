@@ -82,6 +82,22 @@ func TestVerify(t *testing.T) {
 	}
 }
 
+// The same key also signs other texts. Everything here is a perfect mandate, except for the type.
+func TestVerifyOnlyMandates(t *testing.T) {
+	publicKey, privateKey := newKeys(t)
+	m := Mandate{ID: "m-1", Person: "dana", Agent: "agent-1", AgentKey: publicKey,
+		Companies: Companies{"company-a": {"read_claim": Allow}}, ExpiresAt: time.Now().Add(time.Hour)}
+	if _, err := Verify(signType(t, "mandate.1", jwt.SigningMethodEdDSA, m.toClaims(), privateKey), publicKey); err != nil {
+		t.Fatalf("a mandate: %v", err)
+	}
+	for _, typ := range []any{"approval.1", "JWT", "mandate.2", "MANDATE.1", "", nil, 1} {
+		got, err := Verify(signType(t, typ, jwt.SigningMethodEdDSA, m.toClaims(), privateKey), publicKey)
+		if err == nil || got.ID != "" {
+			t.Errorf("type %v: got %+v, %v, want an error", typ, got, err)
+		}
+	}
+}
+
 func newKeys(t *testing.T) (ed25519.PublicKey, ed25519.PrivateKey) {
 	t.Helper()
 	publicKey, privateKey, err := ed25519.GenerateKey(nil)
@@ -94,11 +110,18 @@ func newKeys(t *testing.T) (ed25519.PublicKey, ed25519.PrivateKey) {
 // signWith signs with any algorithm, so that tests can also create bad tokens.
 func signWith(t *testing.T, method jwt.SigningMethod, c claims, key any) string {
 	t.Helper()
-	token, err := jwt.NewWithClaims(method, c).SignedString(key)
+	return signType(t, tokenType, method, c, key)
+}
+
+func signType(t *testing.T, typ any, method jwt.SigningMethod, c jwt.Claims, key any) string {
+	t.Helper()
+	token := jwt.NewWithClaims(method, c)
+	token.Header["typ"] = typ
+	signed, err := token.SignedString(key)
 	if err != nil {
 		t.Fatalf("sign: %v", err)
 	}
-	return token
+	return signed
 }
 
 // changeLastCharacter writes the same signature with other characters. The last character

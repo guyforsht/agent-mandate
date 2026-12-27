@@ -16,6 +16,7 @@ func Sign(m Mandate, key ed25519.PrivateKey) (string, error) {
 	}
 
 	token := jwt.NewWithClaims(jwt.SigningMethodEdDSA, m.toClaims())
+	token.Header["typ"] = tokenType
 	signed, err := token.SignedString(key)
 	if err != nil {
 		return "", fmt.Errorf("sign mandate: %w", err)

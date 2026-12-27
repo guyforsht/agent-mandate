@@ -8,6 +8,10 @@ import (
 	"github.com/golang-jwt/jwt/v5"
 )
 
+// tokenType is in the header of every mandate, so that no other text that we sign can be used as a
+// mandate. The number changes when an old mandate must stop working.
+const tokenType = "mandate.1"
+
 // issuer is the name the broker puts in every mandate it creates.
 const issuer = "agent-mandate-broker"
 

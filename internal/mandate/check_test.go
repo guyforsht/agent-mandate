@@ -64,10 +64,7 @@ func TestCheck(t *testing.T) {
 	// A mandate from before each company had its own actions. Its fields must not count.
 	oldActions := jwt.MapClaims{"agent": "agent-1", "sub": "dana", "jti": active.ID, "aud": []string{"company-a"},
 		"actions": []string{"read_claim"}, "cnf": active.toClaims().Confirm, "exp": active.ExpiresAt.Unix()}
-	oldActionsToken, err := jwt.NewWithClaims(jwt.SigningMethodEdDSA, oldActions).SignedString(privateKey)
-	if err != nil {
-		t.Fatal(err)
-	}
+	oldActionsToken := signType(t, tokenType, jwt.SigningMethodEdDSA, oldActions, privateKey)
 
 	activeToken := signWith(t, jwt.SigningMethodEdDSA, active.toClaims(), privateKey)
 	revokedToken := signWith(t, jwt.SigningMethodEdDSA, revoked.toClaims(), privateKey)
