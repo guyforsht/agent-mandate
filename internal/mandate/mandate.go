@@ -10,7 +10,7 @@ import (
 
 // tokenType is in the header of every mandate, so that no other text that we sign can be used as a
 // mandate. The number changes when an old mandate must stop working.
-const tokenType = "mandate.1"
+const tokenType = "mandate.2"
 
 // issuer is in every mandate. The name is from the time when the broker signed them.
 const issuer = "agent-mandate-broker"
@@ -33,9 +33,16 @@ const (
 	Ask   Rule = "ask"   // the person is asked every time
 )
 
-// Companies holds the rule of each action at each company. The rule is the one that the company had when
-// the person signed, so a company that becomes less strict later does not change what they agreed to.
-type Companies map[string]map[string]Rule
+// Grant is what the person agreed to for one action at one company.
+type Grant struct {
+	Rule Rule `json:"rule"` // the choice of the person, which may be stricter than the rule of the company
+	// Meaning is a fingerprint of the text that the person read before they agreed, see form.Action. If the company
+	// changes what the action means, the fingerprint is different and the agent needs a new mandate.
+	Meaning string `json:"meaning"`
+}
+
+// Companies holds what the person agreed to for each action at each company.
+type Companies map[string]map[string]Grant
 
 // claims is the content of the JWT: the standard claims plus our own.
 type claims struct {

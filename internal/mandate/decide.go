@@ -7,9 +7,14 @@ type Decision struct {
 	Reason  string
 }
 
-// decide checks whether the mandate allows an action at a company.
+// Changed is the reason to deny an action that is not what the person agreed to any more. It is not the fault of the
+// agent.
+const Changed = "the company changed this action after the person agreed"
+
+// decide checks whether the mandate allows an action at a company. meaning is what the action means now, according to
+// our copy of the form, and "" if it is not there.
 // It trusts the mandate, so only Check calls it, after Verify and the revocation check.
-func (m Mandate) decide(company, action string) Decision {
+func (m Mandate) decide(company, action, meaning string) Decision {
 	if m.ID == "" || m.Person == "" || m.Agent == "" {
 		return Decision{Reason: "mandate is incomplete"}
 	}
@@ -20,12 +25,15 @@ func (m Mandate) decide(company, action string) Decision {
 	if action == "" {
 		return Decision{Reason: "action not allowed"}
 	}
-	switch actions[action] {
-	case Allow:
-		return Decision{Allowed: true, Reason: "allowed"}
-	case Ask:
-		return Decision{Allowed: true, Ask: true, Reason: "needs approval"}
-	default: // not in the mandate, or a word that we do not know
+	grant := actions[action] // empty if it is not in the mandate
+	if grant.Rule != Allow && grant.Rule != Ask {
 		return Decision{Reason: "action not allowed"}
 	}
+	if meaning == "" || grant.Meaning != meaning { // without the first part, two empty ones would be equal
+		return Decision{Reason: Changed}
+	}
+	if grant.Rule == Ask {
+		return Decision{Allowed: true, Ask: true, Reason: "needs approval"}
+	}
+	return Decision{Allowed: true, Reason: "allowed"}
 }

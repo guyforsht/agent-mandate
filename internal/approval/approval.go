@@ -16,7 +16,7 @@ const (
 	// MaxAge is how long the broker accepts an approval. It is sent at once, so this is enough.
 	MaxAge = time.Minute
 
-	tokenType = "approval.1" // so that a mandate, signed with the same key, is never an approval
+	tokenType = "approval.2" // so that a mandate, signed with the same key, is never an approval
 )
 
 // What the person is told about a claim when there is no known status to show.
@@ -48,6 +48,7 @@ type Approval struct {
 	Action    string
 	Details   string
 	Claim     string // the status of the claim that the person saw
+	Meaning   string // what the action meant when the person was asked, see form.Forms
 	ExpiresAt time.Time
 }
 
@@ -57,6 +58,7 @@ type claims struct {
 	Action    string `json:"action"`
 	Details   string `json:"details"`
 	Claim     string `json:"claim"`
+	Meaning   string `json:"meaning"`
 	jwt.RegisteredClaims
 }
 
@@ -66,7 +68,7 @@ func Sign(a Approval, key ed25519.PrivateKey) (string, error) {
 		return "", errors.New("sign approval: invalid private key size")
 	}
 	token := jwt.NewWithClaims(jwt.SigningMethodEdDSA, claims{
-		MandateID: a.MandateID, Company: a.Company, Action: a.Action, Details: a.Details, Claim: a.Claim,
+		MandateID: a.MandateID, Company: a.Company, Action: a.Action, Details: a.Details, Claim: a.Claim, Meaning: a.Meaning,
 		RegisteredClaims: jwt.RegisteredClaims{ID: a.ID, Subject: a.Person, ExpiresAt: jwt.NewNumericDate(a.ExpiresAt)},
 	})
 	token.Header["typ"] = tokenType
@@ -94,9 +96,9 @@ func Verify(token string, key ed25519.PublicKey) (Approval, error) {
 	); err != nil {
 		return Approval{}, fmt.Errorf("verify approval: %w", err)
 	}
-	if c.ID == "" || c.MandateID == "" || c.Subject == "" || c.Company == "" || c.Action == "" || c.Claim == "" {
+	if c.ID == "" || c.MandateID == "" || c.Subject == "" || c.Company == "" || c.Action == "" || c.Claim == "" || c.Meaning == "" {
 		return Approval{}, errors.New("verify approval: something is missing")
 	}
 	return Approval{ID: c.ID, MandateID: c.MandateID, Person: c.Subject, Company: c.Company, Action: c.Action,
-		Details: c.Details, Claim: c.Claim, ExpiresAt: c.ExpiresAt.Time}, nil
+		Details: c.Details, Claim: c.Claim, Meaning: c.Meaning, ExpiresAt: c.ExpiresAt.Time}, nil
 }

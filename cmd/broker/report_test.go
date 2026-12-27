@@ -170,7 +170,7 @@ func TestCloseReport(t *testing.T) {
 func TestRevokeFromAReport(t *testing.T) {
 	b, _, token := newReportBroker(t)
 	give := func(secret, agent string, key any) string {
-		body, _ := json.Marshal(map[string]any{"agent": agent, "agent_key": key, "companies": map[string][]string{"company-a": {"read_claim"}},
+		body, _ := json.Marshal(map[string]any{"agent": agent, "agent_key": key, "companies": choices(b, map[string][]string{"company-a": {"read_claim"}}),
 			"expires_at": time.Now().Add(time.Hour)})
 		rec := post(b, "/mandates", "Bearer "+secret, string(body))
 		var issued authority.Issued

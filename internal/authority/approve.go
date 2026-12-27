@@ -13,7 +13,9 @@ import (
 	"time"
 
 	"agent-mandate/internal/approval"
+	"agent-mandate/internal/form"
 	"agent-mandate/internal/link"
+	"agent-mandate/internal/mandate"
 	"agent-mandate/internal/policy"
 	"agent-mandate/internal/store"
 	"agent-mandate/internal/web"
@@ -24,12 +26,17 @@ var brokerClient = web.NewClient(15 * time.Second)
 
 // Waiting is one request that waits, as the person sees it.
 type Waiting struct {
-	ID        string    `json:"id"`
-	Agent     string    `json:"agent"`
-	Company   string    `json:"company"`
-	Action    string    `json:"action"`
-	Details   string    `json:"details"`
-	Claim     string    `json:"claim"` // from the company, through the broker
+	ID      string `json:"id"`
+	Agent   string `json:"agent"`
+	Company string `json:"company"`
+	Action  string `json:"action"`
+	Details string `json:"details"`
+	Claim   string `json:"claim"` // from the company, through the broker
+	// What the action does, in the words of the company. It is empty if the form changed after the agent asked, and
+	// then a yes is not accepted.
+	Says      string    `json:"says"`
+	Changes   string    `json:"changes"`
+	YouLose   string    `json:"you_lose"`
 	ExpiresAt time.Time `json:"expires_at"`
 }
 
@@ -48,7 +55,12 @@ func (a *Authority) handleWaiting(w http.ResponseWriter, r *http.Request) {
 	}
 	list := []Waiting{} // not nil, so that an empty list is [] in JSON
 	for _, q := range found {
-		list = append(list, Waiting{q.ID, q.Agent, q.Company, q.Action, q.Details, q.Claim, q.ExpiresAt})
+		var action form.Action
+		if a.sameMeaning(q) {
+			action = a.Forms[q.Company].Actions[q.Action]
+		}
+		list = append(list, Waiting{q.ID, q.Agent, q.Company, q.Action, q.Details, q.Claim,
+			action.Says, action.Changes, action.YouLose, q.ExpiresAt})
 	}
 	web.WriteJSON(w, http.StatusOK, list)
 }
@@ -92,7 +104,7 @@ func (a *Authority) handleApprove(w http.ResponseWriter, r *http.Request) {
 	}
 	signed, err := approval.Sign(approval.Approval{
 		ID: q.ID, MandateID: q.MandateID, Person: q.Person, Company: q.Company, Action: q.Action,
-		Details: q.Details, Claim: q.Claim, ExpiresAt: expires,
+		Details: q.Details, Claim: q.Claim, Meaning: q.Meaning, ExpiresAt: expires,
 	}, a.Key)
 	if err != nil {
 		log.Printf("%v", err)
@@ -130,7 +142,15 @@ func (a *Authority) recheck(q store.Approval, now time.Time) string {
 	if _, known := a.Guards[q.Company]; !known {
 		return "unknown company"
 	}
+	if !a.sameMeaning(q) {
+		return mandate.Changed
+	}
 	return ""
+}
+
+// sameMeaning tells whether the action is still what it was when the agent asked.
+func (a *Authority) sameMeaning(q store.Approval) bool {
+	return q.Meaning != "" && q.Meaning == a.Forms.Meaning(q.Company, q.Action)
 }
 
 // send gives the approval to the broker and passes its answer on to w. It sends once: after a failure

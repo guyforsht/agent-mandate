@@ -155,7 +155,7 @@ func TestExpireWaiting(t *testing.T) {
 	}
 }
 
-// A database from before approvals had a claim still opens, and says that nothing was checked.
+// A database from before approvals had a claim and a meaning still opens, and says that nothing was checked.
 func TestOldDatabase(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "broker.db")
 	db, err := sql.Open("sqlite", path)
@@ -176,7 +176,7 @@ func TestOldDatabase(t *testing.T) {
 			t.Fatal(err)
 		}
 		list, err := s.Waiting("dana", now)
-		if err != nil || len(list) != 1 || list[0].Claim != "not checked" {
+		if err != nil || len(list) != 1 || list[0].Claim != "not checked" || list[0].Meaning != "" {
 			t.Errorf("Waiting = %+v, %v", list, err)
 		}
 		s.Close()

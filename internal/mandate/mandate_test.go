@@ -13,7 +13,7 @@ func TestToClaims(t *testing.T) {
 		Person:    "dana",
 		Agent:     "agent-1",
 		AgentKey:  make(ed25519.PublicKey, ed25519.PublicKeySize),
-		Companies: Companies{"company-a": {"read_claim": Allow}, "company-b": {"read_claim": Allow}},
+		Companies: Companies{"company-a": {"read_claim": {Allow, "m"}}, "company-b": {"read_claim": {Allow, "m"}}},
 		ExpiresAt: time.Date(2030, 1, 1, 0, 0, 0, 0, time.UTC),
 	}
 
@@ -22,7 +22,7 @@ func TestToClaims(t *testing.T) {
 		t.Fatalf("marshal claims: %v", err)
 	}
 
-	want := `{"agent":"agent-1","companies":{"company-a":{"read_claim":"allow"},"company-b":{"read_claim":"allow"}},` +
+	want := `{"agent":"agent-1","companies":{"company-a":{"read_claim":{"rule":"allow","meaning":"m"}},"company-b":{"read_claim":{"rule":"allow","meaning":"m"}}},` +
 		`"cnf":{"jwk":{"kty":"OKP","crv":"Ed25519","x":"AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA"}},` +
 		`"iss":"agent-mandate-broker","sub":"dana",` +
 		`"exp":1893456000,"jti":"m-1"}`

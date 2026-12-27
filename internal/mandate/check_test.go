@@ -48,7 +48,7 @@ func TestCheck(t *testing.T) {
 		Person:    "dana",
 		Agent:     "agent-1",
 		AgentKey:  agentPublic,
-		Companies: Companies{"company-a": {"read_claim": Allow}, "company-b": {"read_claim": Allow}},
+		Companies: Companies{"company-a": {"read_claim": {Allow, "m"}}, "company-b": {"read_claim": {Allow, "m"}}},
 		ExpiresAt: time.Now().Add(time.Hour),
 	}
 	revoked := active
@@ -133,7 +133,7 @@ func TestCheck(t *testing.T) {
 func newRequest(t *testing.T, token string, signer ed25519.PrivateKey, company, action string) Request {
 	t.Helper()
 	signed := proof.Request{Method: "POST", URI: "/companies/" + company + "/actions/" + action, Mandate: token}
-	r := Request{Request: signed, Company: company, Action: action}
+	r := Request{Request: signed, Company: company, Action: action, Meaning: "m"}
 	if signer != nil {
 		var err error
 		if r.Proof, err = proof.Sign(signed, signer, time.Now()); err != nil {

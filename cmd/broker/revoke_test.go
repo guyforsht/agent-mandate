@@ -20,8 +20,9 @@ func TestWholeProcess(t *testing.T) {
 	b.logTo(&logged)
 
 	rec := post(b, "/mandates", "Bearer "+danaSecret, fmt.Sprintf(
-		`{"agent":"agent-1","agent_key":%q,"companies":{"company-a":["read_claim"],"company-b":["read_claim"]},"expires_at":%q}`,
+		`{"agent":"agent-1","agent_key":%q,"companies":%s,"expires_at":%q}`,
 		mandate.FormatAgentKey(agentPublic),
+		toJSON(choices(b, map[string][]string{"company-a": {"read_claim"}, "company-b": {"read_claim"}})),
 		time.Now().Add(time.Hour).Format(time.RFC3339)))
 	var issued authority.Issued
 	if err := json.Unmarshal(rec.Body.Bytes(), &issued); err != nil || rec.Code != 201 {
@@ -114,7 +115,7 @@ func TestLogIsDown(t *testing.T) {
 	if len(company.paths) != 0 {
 		t.Error("the request reached the company")
 	}
-	rec = post(b, "/mandates", "Bearer "+danaSecret, issueBody("read_claim", time.Hour, ""))
+	rec = post(b, "/mandates", "Bearer "+danaSecret, issueBody(b, "read_claim", time.Hour, ""))
 	if rec.Code != 500 || strings.Contains(rec.Body.String(), "mandate\":") {
 		t.Errorf("issue: got %d %s, want 500 without a mandate", rec.Code, rec.Body)
 	}
