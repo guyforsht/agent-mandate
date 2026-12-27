@@ -12,6 +12,7 @@ import (
 
 	"agent-mandate/internal/approval"
 	"agent-mandate/internal/link"
+	"agent-mandate/internal/policy"
 	"agent-mandate/internal/proof"
 	"agent-mandate/internal/web"
 )
@@ -101,6 +102,16 @@ func TestApprovalWorksOnce(t *testing.T) {
 	wantAnswer(t, sendApproval(b, token), 403, "the approval was already used")
 	if len(company.paths) != 1 {
 		t.Errorf("%d requests reached the company, want 1", len(company.paths))
+	}
+}
+
+// Reading the claim is slow, so an approval that was good when it arrived can expire before the last check.
+func TestRecheckExpired(t *testing.T) {
+	b, _, _, id, _ := newAskingBroker(t)
+	a := approval.Approval{ID: "r", MandateID: id, Person: "dana", Company: "company-a", Action: "cancel_policy",
+		Claim: "in review", ExpiresAt: time.Now()}
+	if got, _ := b.recheck(t.Context(), a); got.Outcome != policy.Deny || got.Reason != "the approval expired" {
+		t.Errorf("got %+v", got)
 	}
 }
 
