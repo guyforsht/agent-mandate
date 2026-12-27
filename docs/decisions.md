@@ -238,3 +238,16 @@ three signs in its log: a proof that was used again, a mandate that was used wit
 - **A copied request that is sent again after more than a minute gives no alert.** It is denied as too old, and an honest agent with a wrong clock
   looks the same.
 - **Mandates that are not ours give no alert.** Anyone can send thousands of them, and could then flood the company.
+
+## A type with a version in every signed text
+
+`mandate.Verify` accepted any text that our key had signed. Today the key signs only mandates, so this was not an open attack. But the next step is a signed
+approval of one request, with the same key, and an approval must never be used as a mandate.
+
+- **The type is in the header:** `mandate.1`, and `agent-proof.1` for the proof of an agent. The header is signed too, so nobody can change the type of a real one. A missing type is denied.
+- **The version is part of the type.** When an old mandate must stop working, the number goes up. Google's AP2 also puts a version in its types. We took only that
+  idea, and this is not compatible with AP2.
+- **Not a second key for each kind of text.** That separates them too. Price of the type: each check must remember to compare it, so there is a test that tries other types. A
+  second key would be one more secret to create and guard.
+
+Price: every mandate from before this change stops working, and the broker and the agents must be built again together.
