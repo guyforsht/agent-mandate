@@ -149,7 +149,7 @@ enforces it. An example, which **no code reads today**:
 | Field | For whom | Today |
 | --- | --- | --- |
 | `name` and `rule` | The guard | In `policy.json` |
-| `needs`, the details of the action | The guard, which denies anything else | In the code, `cmd/broker/details.go` |
+| `needs`, the details of the action | The guard, which denies anything else | In the code, `internal/details/details.go` |
 | `says`, in plain words | The person who chooses | Missing |
 | `can_be_undone` and `you_lose` | The person, when they choose and again when they approve | Missing. Only an open claim is shown |
 | `version` | Everyone, to know which list a mandate was made from | Missing |
@@ -438,7 +438,7 @@ revokes. That is why the list of revokes is the data that must never be lost.
    results are never changed.
 5. The owner of the project approves every merge.
 
-**To add an action,** change all of these: `internal/mandate/issue.go`, `cmd/broker/details.go`,
+**To add an action,** change all of these: `internal/mandate/issue.go`, `internal/details/details.go`,
 `policy.json`, `cmd/company/`, `agents/gemini_agent.py` and `lab/`. If one is forgotten, the action fails or is not offered. It is never
 allowed by mistake.
 

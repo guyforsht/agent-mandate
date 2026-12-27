@@ -47,7 +47,10 @@ agent  --(request + mandate + proof)--> broker --(only if allowed)--> company-a 
 | --- | --- |
 | `internal/mandate/` | The core: issue, sign, verify and decide. `Check` runs every check on a request |
 | `internal/proof/` | The agent's signature on one request. Used by the broker and by `agentsign` |
-| `internal/keyfile/` | Creates and loads a private key |
+| `internal/approval/` | The signed yes of a person to one request. Nothing uses it yet |
+| `internal/details/` | Which details each action needs |
+| `internal/web/` | HTTP code that more than one service can use |
+| `internal/keyfile/` | Creates and loads the keys |
 | `internal/policy/`, `policy.json` | The rules of each company, and how they combine with a mandate |
 | `internal/store/`, `internal/audit/` | SQLite (revokes, approvals and events), and the audit log |
 | `internal/person/` | Recognizes a person by their secret |
@@ -64,7 +67,7 @@ agent  --(request + mandate + proof)--> broker --(only if allowed)--> company-a 
 - A mandate is a JWT signed with Ed25519. Its fields are in `internal/mandate/mandate.go`.
 - The company actions are `read_claim`, `update_address` and `cancel_policy`. The list is written
   separately in the broker, `policy.json`, the company, the Gemini agent and the lab, so a new action
-  must be added in each. In the broker it is in `internal/mandate/issue.go` and `cmd/broker/details.go`.
+  must be added in each. In the broker it is in `internal/mandate/issue.go` and `internal/details/details.go`.
 
 ## Decisions: allow, needs approval, deny
 

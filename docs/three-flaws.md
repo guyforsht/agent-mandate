@@ -78,7 +78,7 @@ bytes, the broker started with an empty list and no warning.
 **The damage.** Every revoke is forgotten, for every person, and nobody is told. The audit log is in the same file, so it is lost too.
 A mandate lives for 30 days at most, so that is how long the damage can last.
 
-**The fix.** The broker does not start with an empty file (`openStore` in `cmd/broker/main.go`). A person has to restore the file, or
+**The fix.** The broker does not start with an empty file (`Start` in `internal/store/start.go`). A person has to restore the file, or
 delete it on purpose.
 
 **The proof.** Without the fix, the test says: `an empty database was accepted`.
