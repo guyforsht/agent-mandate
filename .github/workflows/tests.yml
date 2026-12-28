@@ -18,7 +18,7 @@ concurrency:
 jobs:
   tests:
     runs-on: ubuntu-latest
-    timeout-minutes: 5
+    timeout-minutes: 8
     steps:
       # Actions are pinned to a commit, because a tag can be moved to other code.
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -38,6 +38,9 @@ jobs:
           test -z "$files"
       - run: go vet ./...
       - run: go test ./...
+      # Known vulnerabilities in the code that this project really calls, from the Go team's own database. The program is not a
+      # dependency of the project. It fails also when nothing changed here but a new vulnerability was published.
+      - run: go run golang.org/x/vuln/cmd/govulncheck@v1.11.0 ./...
       - run: python3 -m unittest discover agents
       - run: python3 -m unittest discover lab
       - run: python3 -m unittest discover experiments
