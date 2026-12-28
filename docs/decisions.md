@@ -370,6 +370,11 @@ With a limit for one payment, an agent that may pay 100 alone could pay 99 ten t
 - **Count first, send after.** A crash in between leaves less money for the agent, and never more. The other order could pay without counting.
 - **Only a clear no gives the money back.** A 4xx status means that the company did not do it. After a 5xx or no answer nobody knows, so it stays counted. Price: after a fault the agent
   may have less than the person meant, and needs a new mandate.
+- **After a payment with no clear answer, the person is asked before the next one.** The agent may send the same payment again, and the first one may have happened. We looked at three ways:
+  only write a warning in the docs, send the company an id for each payment so that it can find a second one, or ask the person. Asking works with every company. An id is better, but
+  only if the company checks it, and an agent that makes a new request gets a new id. The question has a warning with the amount. Price: one fault, and every later payment of this action
+  waits for the person until there is a new mandate, also when the first payment did not happen. A company that is down counts too, because the broker does not know why there is no answer.
+- **The log has the amount of a payment** in a column of its own, and not in the reason, because the alerts find a denial by the exact text of the reason. Price: the log shows how much a person paid.
 - **One function says what a status means,** `web.Result`, for the count, the log and the person. 2xx is done, 4xx is a clear no, and for anything else it is not known. Price: a
   company that answers 5xx for a clear no leaves the person with a payment to check.
 - **What was paid before is from when the agent last asked.** Asking again updates it, and the screen says that it may be more now. We did not refuse a yes when the amount changed, because
@@ -403,3 +408,9 @@ mandate has the targets that the person knows, and they are asked about any othe
   mandate for the bank would keep the accounts from the others.
 - **The bank is another program, `cmd/bank`.** Price: more lines that appear twice.
 - **`mandate.5`,** because an older broker would not look at the list. Price: old mandates stop working. The approval did not change: it already holds the exact details.
+
+## The agent does not wait for a report
+
+The broker tells the authority what the agent tried, so that the person can see it. It did this before the answer of the agent was finished, and a slow authority held the answer for 3 seconds. An agent that
+gives up earlier would think that its payment failed. Now the report goes out by itself. Price: a report that is on its way is lost if the broker stops at that moment, and
+an authority that is slow has more reports open at the same time, each for up to 3 seconds. A decision never depended on a report, so nothing else changes.
