@@ -12,6 +12,7 @@ import (
 	"testing"
 	"time"
 
+	"agent-mandate/internal/mandate"
 	"agent-mandate/internal/terminal"
 )
 
@@ -203,5 +204,40 @@ func TestShowsTheAmount(t *testing.T) {
 	refresh(t, s)
 	if strings.Contains(out.String(), "AMOUNT") {
 		t.Errorf("an amount where there is none:\n%s", out)
+	}
+}
+
+func TestShowsTheTarget(t *testing.T) {
+	send := cancel("one")
+	send.Target, send.Targets = "9999", []mandate.Target{{Name: "landlord", Value: "1111"}, {Name: "odd\x1b[2J", Value: "2222"}}
+	show := func(r request) string {
+		s, out, _, _ := newSession(t, &fakeBroker{})
+		s.show(r)
+		return out.String()
+	}
+
+	unknown := show(send)
+	for _, want := range []string{"TO:      9999, NOT in your list\n", "WARNING: 9999 is NOT in your list for this action", "  - landlord: 1111\n", "ask first"} {
+		if !strings.Contains(unknown, want) {
+			t.Errorf("%q is not on the screen:\n%s", want, unknown)
+		}
+	}
+	if strings.Contains(unknown, "\x1b") {
+		t.Error("a name could change the screen")
+	}
+	if strings.Index(unknown, "WARNING: 9999") < strings.Index(unknown, "Details, written by the agent") {
+		t.Errorf("the warning is not next to the answer:\n%s", unknown)
+	}
+
+	send.Targets = nil
+	if got := show(send); !strings.Contains(got, "  - nobody\n") {
+		t.Errorf("an empty list:\n%s", got)
+	}
+	send.Target, send.TargetName = "1111", "landlord"
+	if got := show(send); !strings.Contains(got, `TO:      1111, which is "landlord" in your list`) || strings.Contains(got, "NOT in your list") {
+		t.Errorf("a known target:\n%s", got)
+	}
+	if got := show(cancel("two")); strings.Contains(got, "TO:") || strings.Contains(got, "your list") {
+		t.Errorf("an action without a target:\n%s", got)
 	}
 }

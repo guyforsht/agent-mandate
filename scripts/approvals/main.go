@@ -21,6 +21,7 @@ import (
 	"strings"
 	"time"
 
+	"agent-mandate/internal/mandate"
 	"agent-mandate/internal/terminal"
 )
 
@@ -28,19 +29,23 @@ const pollEvery = 2 * time.Second
 
 // request is one request that waits, as GET /approvals returns it.
 type request struct {
-	ID        string    `json:"id"`
-	Agent     string    `json:"agent"`
-	Company   string    `json:"company"`
-	Action    string    `json:"action"`
-	Details   string    `json:"details"`
-	Claim     string    `json:"claim"`
-	Says      string    `json:"says"` // Says and YouLose are the words of the company
-	Changes   string    `json:"changes"`
-	YouLose   string    `json:"you_lose"`
-	Amount    string    `json:"amount"` // with the currency. Empty if this is not a payment
-	Paid      string    `json:"paid"`   // what was paid with this mandate before, according to the broker
-	Total     string    `json:"total"`
-	ExpiresAt time.Time `json:"expires_at"`
+	ID      string `json:"id"`
+	Agent   string `json:"agent"`
+	Company string `json:"company"`
+	Action  string `json:"action"`
+	Details string `json:"details"`
+	Claim   string `json:"claim"`
+	Says    string `json:"says"` // Says and YouLose are the words of the company
+	Changes string `json:"changes"`
+	YouLose string `json:"you_lose"`
+	Amount  string `json:"amount"` // with the currency. Empty if this is not a payment
+	Paid    string `json:"paid"`   // what was paid with this mandate before, according to the broker
+	Total   string `json:"total"`
+	// Target is to whom or to where it goes. TargetName is the word of the person for it, and empty if it is not in Targets, their list.
+	Target     string           `json:"target"`
+	TargetName string           `json:"target_name"`
+	Targets    []mandate.Target `json:"targets"`
+	ExpiresAt  time.Time        `json:"expires_at"`
 }
 
 // tried is one action that was tried at one company.
@@ -304,13 +309,36 @@ func (s *session) show(r request) {
 	if r.Amount != "" {
 		amount = "AMOUNT:  " + terminal.Printable(r.Amount) + "\n" + describePaid(r)
 	}
+	target, warning := describeTarget(r)
 	fmt.Fprintf(s.out, "\n--- An agent asks for your approval ---\n"+
-		"Agent:   %s\nCompany: %s\nAction:  %s\n%sClaim:   %s\nUntil:   %s\n%s"+
+		"Agent:   %s\nCompany: %s\nAction:  %s\n%s%sClaim:   %s\nUntil:   %s\n%s"+
 		"Details, written by the agent:\n%s"+
-		"The broker checked only the claim. The agent did not write that line, and was not told what it says.\n"+
+		"The broker checked only the claim. The agent did not write that line, and was not told what it says.\n%s"+
 		"Type yes to approve or no to refuse: ",
-		terminal.Printable(r.Agent), terminal.Printable(r.Company), terminal.Printable(r.Action), amount, describeClaim(r.Claim),
-		r.ExpiresAt.Local().Format("15:04"), terminal.Describe(r.Says, r.Changes, r.YouLose), terminal.Quote(details))
+		terminal.Printable(r.Agent), terminal.Printable(r.Company), terminal.Printable(r.Action), amount, target, describeClaim(r.Claim),
+		r.ExpiresAt.Local().Format("15:04"), terminal.Describe(r.Says, r.Changes, r.YouLose), terminal.Quote(details), warning)
+}
+
+// describeTarget tells to whom it goes. For a target that is not in the list of the person it also returns a warning, which is
+// shown last, next to the place where they answer.
+func describeTarget(r request) (target, warning string) {
+	if r.Target == "" {
+		return "", ""
+	}
+	value := terminal.Printable(r.Target)
+	if r.TargetName != "" {
+		return fmt.Sprintf("TO:      %s, which is %q in your list\n", value, terminal.Printable(r.TargetName)), ""
+	}
+	warning = fmt.Sprintf("\nWARNING: %s is NOT in your list for this action. Your list:\n", value)
+	for _, t := range r.Targets {
+		warning += fmt.Sprintf("  - %s: %s\n", terminal.Printable(t.Name), terminal.Printable(t.Value))
+	}
+	if len(r.Targets) == 0 {
+		warning += "  - nobody\n"
+	}
+	warning += "Someone may have given your agent a false one. If you were told that it changed, ask first, in a way that you already had,\n" +
+		"and not by answering the message. A yes is for this time only.\n"
+	return "TO:      " + value + ", NOT in your list\n", warning
 }
 
 // describePaid tells how much was already paid. The authority sends "unknown" if the broker did not give an amount.

@@ -70,7 +70,7 @@ func TestGive(t *testing.T) {
 	if err != nil || got != (issued{"m-1", "a.b.c"}) {
 		t.Fatalf("got %+v, %v", got, err)
 	}
-	want := map[string]map[string]grant{"company-a": {"cancel_policy": {"ask", "m-cancel", nil}, "read_claim": {"allow", "m-read", nil}}}
+	want := map[string]map[string]grant{"company-a": {"cancel_policy": {"ask", "m-cancel", nil, nil}, "read_claim": {"allow", "m-read", nil, nil}}}
 	if !reflect.DeepEqual(sent.Companies, want) || sent.Agent != "agent-1" || sent.AgentKey != "the-key" {
 		t.Errorf("sent %+v, want %+v", sent, want)
 	}
@@ -95,10 +95,10 @@ func TestChoices(t *testing.T) {
 		answers []string
 		want    map[string]grant
 	}{
-		"stricter than the company":                     {[]string{"no", "ask", "1", "yes"}, map[string]grant{"read_claim": {"ask", "m-read", nil}}},
-		"alone is not an answer where the company asks": {[]string{"alone", "no", "ask", "1", "yes"}, map[string]grant{"read_claim": {"ask", "m-read", nil}}},
-		"only whole words":                              {[]string{"", "y", "a", "ask me", " ASK ", "no", "1", "yes"}, map[string]grant{"cancel_policy": {"ask", "m-cancel", nil}}},
-		"only a real number of hours":                   {[]string{"ask", "no", "0", "-1", "721", "two", "", "720", "yes"}, map[string]grant{"cancel_policy": {"ask", "m-cancel", nil}}},
+		"stricter than the company":                     {[]string{"no", "ask", "1", "yes"}, map[string]grant{"read_claim": {"ask", "m-read", nil, nil}}},
+		"alone is not an answer where the company asks": {[]string{"alone", "no", "ask", "1", "yes"}, map[string]grant{"read_claim": {"ask", "m-read", nil, nil}}},
+		"only whole words":                              {[]string{"", "y", "a", "ask me", " ASK ", "no", "1", "yes"}, map[string]grant{"cancel_policy": {"ask", "m-cancel", nil, nil}}},
+		"only a real number of hours":                   {[]string{"ask", "no", "0", "-1", "721", "two", "", "720", "yes"}, map[string]grant{"cancel_policy": {"ask", "m-cancel", nil, nil}}},
 	} {
 		t.Run(name, func(t *testing.T) {
 			_, screen, sent, err := give(t, offers, signed, tt.answers...)
@@ -215,9 +215,54 @@ func TestDescribeFields(t *testing.T) {
 		"one of basic, plus": {Type: "choice", Values: []string{"basic", "plus"}},
 		"until 30 days":      {Type: "date", WithinDays: 30},
 		"WARNING":            {Type: "password"},
+		"4 to 20 digits":     {Type: "target", Format: "digits"},
+		"email address":      {Type: "target", Format: "email"},
+		"+ and the code":     {Type: "target", Format: "phone"},
+		"written as WARNING": {Type: "target", Format: "street"},
 	} {
 		if got := describe(f); !strings.Contains(got, want) {
 			t.Errorf("got %q, want %q", got, want)
 		}
+	}
+}
+
+const bank = `{"company-d":{"transfer":{"says":"Transfer money","changes":"irreversible","rule":"allow","meaning":"m-send",
+	"fields":{"amount":{"type":"money","currency":"ILS","max":"500.00"},"to":{"type":"target","format":"digits"}}}}}`
+
+func TestTargets(t *testing.T) {
+	landlord := mandate.Target{Name: "landlord", Value: "1111"}
+	for name, tt := range map[string]struct {
+		answers []string
+		want    []mandate.Target
+		screen  string
+	}{
+		"alone, for two": {[]string{"alone", "landlord 1111", "my  friend 2222", "", "100", "300", "500", "900", "1", "yes"},
+			[]mandate.Target{landlord, {Name: "my friend", Value: "2222"}}, "Your list: landlord (1111), my friend (2222). For any other target you are asked, with a warning"},
+		"alone needs one": {[]string{"alone", "", "landlord 1111", "", "100", "300", "500", "900", "1", "yes"},
+			[]mandate.Target{landlord}, "needs at least one"},
+		"asked, and knows nobody": {[]string{"ask", "", "500", "900", "1", "yes"}, []mandate.Target{}, "you are always warned"},
+		"only a name and a value": {[]string{"ask", "1111", "landlord", "landlord 11-11", "landlord 1111", "", "500", "900", "1", "yes"},
+			[]mandate.Target{landlord}, "Please type a short name"},
+		"nothing twice": {[]string{"ask", "landlord 1111", "landlord 9999", "other 1111", "", "500", "900", "1", "yes"},
+			[]mandate.Target{landlord}, "already in the list"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			_, screen, sent, err := give(t, bank, signed, tt.answers...)
+			if err != nil || sent == nil {
+				t.Fatalf("%v\n%s", err, screen)
+			}
+			if got := sent.Companies["company-d"]["transfer"].Targets; !reflect.DeepEqual(got, tt.want) || !strings.Contains(screen, tt.screen) {
+				t.Errorf("sent %+v, want %+v\n%s", got, tt.want, screen)
+			}
+		})
+	}
+	for _, answers := range [][]string{{"alone"}, {"alone", "landlord 1111"}, {"ask", "landlord 1111", ""}} {
+		if _, _, sent, err := give(t, bank, signed, answers...); !errors.Is(err, errNothing) || sent != nil {
+			t.Errorf("%v: sent %+v, %v", answers, sent, err)
+		}
+	}
+	// An action without a target must not have a list, also not an empty one.
+	if _, _, sent, _ := give(t, offers, signed, "ask", "no", "1", "yes"); sent.Companies["company-a"]["cancel_policy"].Targets != nil {
+		t.Error("a list where there is no target")
 	}
 }
