@@ -112,12 +112,18 @@ func (b *broker) send(ctx context.Context, w http.ResponseWriter, person, compan
 
 	b.settle(payment, resp.StatusCode) // before the answer, so that the agent can try again at once
 	w.Header().Set("Content-Type", resp.Header.Get("Content-Type"))
+	// The status alone does not say whose answer it is: a 202 of the company means that it took the request, and a 202 of
+	// the broker means that nothing was sent. Only this line writes the header, so a company cannot use it to look like us.
+	w.Header().Set(answeredBy, "company")
 	w.WriteHeader(resp.StatusCode)
 	if _, err := io.Copy(w, io.LimitReader(resp.Body, web.MaxBodySize)); err != nil {
 		log.Printf("answer from %s: %v", company, err)
 	}
 	return resp.StatusCode
 }
+
+// answeredBy is a header that is there only if the answer is from the company.
+const answeredBy = "Answered-By"
 
 // companyClient sends requests to companies.
 var companyClient = web.NewClient(5 * time.Second)

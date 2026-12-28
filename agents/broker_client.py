@@ -23,20 +23,21 @@ class Answer:
 
     status: int
     body: dict
+    from_company: bool = False  # the broker passed the request on, and this is the answer of the company
 
     @property
     def done(self) -> bool:
-        return self.status == 200
+        return self.status == 200 or self.from_company and 200 <= self.status < 300
 
     @property
     def denied(self) -> bool:
         """The broker refused, and the company never saw the request."""
-        return self.status == 403
+        return self.status == 403 and not self.from_company
 
     @property
     def waiting(self) -> bool:
         """The person was asked to approve. Nothing was sent to the company so far."""
-        return self.status == 202
+        return self.status == 202 and not self.from_company
 
     def __str__(self) -> str:
         if self.done:
@@ -92,10 +93,10 @@ class BrokerClient:
         )
         try:
             with urllib.request.urlopen(request, timeout=10) as response:
-                return Answer(response.status, _read(response))
+                return Answer(response.status, _read(response), _from_company(response))
         except urllib.error.HTTPError as error:  # an answer that is not 2xx, such as 403
             with error:
-                return Answer(error.code, _read(error))
+                return Answer(error.code, _read(error), _from_company(error))
         except OSError:
             return Answer(0, {"error": "cannot reach the broker"})
 
@@ -117,6 +118,10 @@ def connect() -> BrokerClient:
 def _quote(name: str) -> str:
     # Also quotes "/", so a strange name cannot turn into a different address.
     return urllib.parse.quote(name, safe="")
+
+
+def _from_company(response) -> bool:
+    return response.headers.get("Answered-By") == "company"
 
 
 def _read(response) -> dict:

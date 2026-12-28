@@ -48,6 +48,13 @@ func (m memory) IsRevoked(person, id string) (bool, error) {
 	return revoked, err
 }
 
+// noAmountHere is the answer of /verify about a payment. It is not mandate.NoAmount, because that one counts as a sign of an
+// attack, see internal/detect, and an agent that asks here did nothing wrong.
+const noAmountHere = "a payment depends on the amount, so only a real request can be checked"
+
+// noTargetHere is the same for an action that sends something to someone.
+const noTargetHere = "this action depends on the target, so only a real request can be checked"
+
 type verifyRequest struct {
 	Mandate string `json:"mandate"`
 	Company string `json:"company"`
@@ -77,6 +84,12 @@ func (b *broker) handleVerify(w http.ResponseWriter, r *http.Request) {
 	}
 
 	m, fromMandate := mandate.Check(b.signedRequest(r, body, req.Mandate, req.Company, req.Action), b.publicKey, b.memory())
+	switch fromMandate.Reason {
+	case mandate.NoAmount:
+		fromMandate.Reason = noAmountHere
+	case mandate.NoTarget:
+		fromMandate.Reason = noTargetHere
+	}
 	decision := b.logDecision(m.ID, req.Company, req.Action, b.policy.Decide(fromMandate, req.Company, req.Action))
 	web.WriteJSON(w, http.StatusOK, verifyResponse{Allowed: decision.Outcome == policy.Allow, Reason: decision.Reason})
 }

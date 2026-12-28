@@ -41,3 +41,22 @@ func TestDescribe(t *testing.T) {
 		}
 	}
 }
+
+// Some letters take the place of two on the screen. With 60 of them a line would not fit in 80 columns, and the terminal
+// would start a new one that is not marked.
+func TestQuoteOfWideLetters(t *testing.T) {
+	for name, text := range map[string]string{
+		"wide": strings.Repeat("Ｃ", 100), "mixed": strings.Repeat("aＣ", 100), "narrow": strings.Repeat("a", 200), "Hebrew": strings.Repeat("א", 200),
+	} {
+		quoted := Quote(text)
+		for _, line := range strings.Split(strings.TrimSuffix(quoted, "\n"), "\n") {
+			letters, marked := strings.CutPrefix(line, "  | ")
+			if width := len([]rune(letters)) + strings.Count(letters, "Ｃ"); !marked || width > 60 {
+				t.Errorf("%s: a line of %d columns: %q", name, width, line)
+			}
+		}
+		if got := strings.ReplaceAll(strings.ReplaceAll(quoted, "\n", ""), "  | ", ""); got != text {
+			t.Errorf("%s: the text changed: %q", name, got)
+		}
+	}
+}

@@ -127,6 +127,20 @@ func TestResultThatIsNotDone(t *testing.T) {
 	}
 }
 
+// After a yes, only a clear no is "not done". After a fault the action may have been carried out.
+func TestWhatHappenedAfterAYes(t *testing.T) {
+	for status, want := range map[int]string{
+		200: "Done.", 201: "Done.", 409: "NOT DONE (409)", 302: "NOT KNOWN", 500: "NOT KNOWN", 502: "NOT KNOWN",
+	} {
+		s, out, _, _ := newSession(t, &fakeBroker{waiting: []request{cancel("one")}, status: status})
+		refresh(t, s)
+		s.typed("yes")
+		if !strings.Contains(out.String(), want) {
+			t.Errorf("%d: want %q:\n%s", status, want, out)
+		}
+	}
+}
+
 func TestWrongSecretStops(t *testing.T) {
 	s, _, _, _ := newSession(t, &fakeBroker{})
 	s.client.Secret = "other"
@@ -193,6 +207,9 @@ func TestShowsTheAmount(t *testing.T) {
 	}
 	if !strings.Contains(out.String(), "Before:  80.00, according to the broker\nLimit:   400.00 ILS for all") {
 		t.Errorf("not what was paid before:\n%s", out)
+	}
+	if !strings.Contains(out.String(), "when the agent last asked") {
+		t.Errorf("not told that the amount may be old:\n%s", out)
 	}
 	pay.Paid = "unknown"
 	s, out, _, _ = newSession(t, &fakeBroker{waiting: []request{pay}})

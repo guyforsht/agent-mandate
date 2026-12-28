@@ -130,14 +130,11 @@ func (a *Authority) handleApprove(w http.ResponseWriter, r *http.Request) {
 	// The person has decided, so finish even if they close the program that waits for the answer.
 	status := a.send(context.WithoutCancel(r.Context()), w, a.Guards[q.Company], signed)
 
-	result, reason := "failed", fmt.Sprintf("the broker answered %d, request %s", status, q.ID)
-	switch status {
-	case http.StatusOK:
-		result = "done"
-	case 0, http.StatusBadGateway: // the broker, or the company behind it, did not say what happened
-		result, reason = "unknown", "no usable answer, request "+q.ID
+	reason := fmt.Sprintf("the broker answered %d, request %s", status, q.ID)
+	if status == 0 || status == http.StatusBadGateway { // the broker, or the company behind it, did not say what happened
+		reason = "no usable answer, request " + q.ID
 	}
-	if err := a.Audit.Sent(q.MandateID, q.Company, q.Action, result, reason); err != nil {
+	if err := a.Audit.Sent(q.MandateID, q.Company, q.Action, web.Result(status), reason); err != nil {
 		log.Printf("log sent: %v", err)
 	}
 }

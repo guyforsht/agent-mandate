@@ -135,6 +135,9 @@ services:
     ports:
       - "127.0.0.1:8080:8080"
     networks: [agents, authority, company-a, company-b, company-c, company-d]
+    read_only: true # it can write only to /data
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
 
   # Two insurance companies from one image. Only the mounted file is different.
   # There is no "ports" section on purpose: this computer cannot reach them.
@@ -146,6 +149,9 @@ services:
     volumes:
       - ./company-a.json:/company.json:ro
     networks: [company-a]
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
 
   company-b:
     image: agent-mandate-company
@@ -155,6 +161,9 @@ services:
     volumes:
       - ./company-b.json:/company.json:ro
     networks: [company-b]
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
 
   # A phone company, which is another program.
   company-c:
@@ -166,6 +175,9 @@ services:
     volumes:
       - ./company-c.json:/company.json:ro
     networks: [company-c]
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
 
   # A bank, which is another program too.
   company-d:
@@ -177,6 +189,9 @@ services:
     volumes:
       - ./company-d.json:/company.json:ro
     networks: [company-d]
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
 
   # An agent with no AI:
   #   docker compose -f deploy/compose/compose.yaml run --rm --build scripted-agent

@@ -54,6 +54,11 @@ for address in "$broker" "$authority"; do
   if curl -s -m 1 -o /dev/null "$address"; then fail "$address is in use, stop the other broker and authority first"; fi
 done
 
+step "Every container is locked down: read-only files, no special powers"
+weak=$(compose --profile agents config --format json | jq -r '.services | to_entries[]
+  | select(.value.read_only != true or .value.cap_drop != ["ALL"] or .value.security_opt != ["no-new-privileges:true"]) | .key')
+[[ -z $weak ]] || fail "not locked down: $weak"
+
 step "Create a signing key, a secret for dana and keys for two agents, and start the authority, the broker and four companies"
 go build -o "$work" ./scripts/genkey ./scripts/addperson ./scripts/addagent ./scripts/addcompany ./scripts/give ./cmd/agentsign
 (cd "$work" && ./genkey && ./addperson dana && ./addagent agent-1 && ./addagent thief && ./addcompany company-a && ./addcompany company-b) >/dev/null

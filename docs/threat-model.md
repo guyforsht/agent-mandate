@@ -131,7 +131,7 @@ The order is our opinion of the risk **if this were used with real customers**. 
 | # | What can happen | Risk | What limits it today | What would fix it |
 | --- | --- | --- | --- | --- |
 | N1 | **A stolen personal secret.** The thief issues mandates and approves requests as that person | High | It is random, and the authority stores only a hash | Passkeys |
-| N2 | **The broker is broken into.** The attacker can do anything at the companies behind it, ignore a revoke, lie about the claim, and change its log. They cannot write a mandate or a yes | High | Non-root user, and an image with no shell. In Kubernetes also read-only files and no capabilities. **Compose does not set these two for the broker** | A guard for each company, so that only one company is hurt |
+| N2 | **The broker is broken into.** The attacker can do anything at the companies behind it, ignore a revoke, lie about the claim, and change its log. They cannot write a mandate or a yes | High | Non-root user, an image with no shell, read-only files and no capabilities | A guard for each company, so that only one company is hurt |
 | N3 | **There is no HTTPS.** Someone on the way reads claims, mandates and also the person's secret. They can also stop a request, and send it first | High | The broker's port is open only on this computer | HTTPS |
 | N4 | **An agent that was broken into (A4) is the agent.** It can do what the mandate allows | Medium | Few actions, a short life, a yes for sensitive actions, and one revoke | Nothing fixes it completely |
 | N5 | **Allowed, but not what the person meant** (A1) | Medium | A yes for sensitive actions. A person can approve without reading | An open question, see [design.md](design.md#12-open-questions) |

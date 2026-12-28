@@ -2,6 +2,7 @@ package main
 
 import (
 	"encoding/json"
+	"path/filepath"
 	"reflect"
 	"regexp"
 	"strings"
@@ -12,6 +13,7 @@ import (
 	"agent-mandate/internal/form"
 	"agent-mandate/internal/mandate"
 	"agent-mandate/internal/money"
+	"agent-mandate/internal/person"
 )
 
 // sending is one real action that sends something to someone. The broker does not know what any of these targets means.
@@ -229,5 +231,32 @@ func TestBrokerCannotHideTheWarning(t *testing.T) {
 		if len(got) != 2 || got[0].Target != s.changed || got[0].TargetName != "" || got[1].TargetName != s.name {
 			t.Errorf("%s: dana sees %+v", s.company, got)
 		}
+	}
+}
+
+// /verify has no place for a target, so an honest agent that asks there must not look like an attack. A real request without a
+// target still counts.
+func TestVerifyOfATargetIsNoAlert(t *testing.T) {
+	for _, s := range sendings {
+		b, _ := newSendingBroker(t, s)
+		path, secret := filepath.Join(t.TempDir(), "companies.json"), "secret-of-"+s.company
+		if err := person.Add(path, s.company, secret); err != nil {
+			t.Fatal(err)
+		}
+		var err error
+		if b.readers, err = loadReaders(path); err != nil {
+			t.Fatal(err)
+		}
+		_, token, _ := s.give(b, mandate.Allow, s.limit, s.list())
+		for range 5 {
+			wantAnswer(t, post(b, "/verify", "", `{"mandate":"`+token+`","company":"`+s.company+`","action":"`+s.action+`"}`), 200, `"allowed":false`)
+		}
+		if got := alertsOf(t, b, secret); len(got) != 0 {
+			t.Errorf("%s: alerts about an honest agent: %+v", s.company, got)
+		}
+		for range 5 {
+			post(b, s.path(), "Bearer "+token, s.details(""))
+		}
+		wantOneAlert(t, alertsOf(t, b, secret), "many denials", 5)
 	}
 }
