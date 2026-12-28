@@ -165,12 +165,12 @@ func (c *client) answer(r request, yes bool) string {
 		// Not "failed": the authority may have received the answer.
 		return "No answer from the authority, so it is not known what happened: " + err.Error()
 	case web.Result(status) == web.Failed:
-		return fmt.Sprintf("NOT DONE (%d): %s", status, terminal.Printable(string(body)))
+		return fmt.Sprintf("NOT DONE (%d):\n%s", status, terminal.Quote(string(body)))
 	case web.Result(status) == web.Unknown:
-		return fmt.Sprintf("It is NOT KNOWN what happened (%d): %s\nIt may have been done. Check at the company before you approve it again.",
-			status, terminal.Printable(string(body)))
+		return fmt.Sprintf("It is NOT KNOWN what happened (%d):\n%sIt may have been done. Check at the company before you approve it again.",
+			status, terminal.Quote(string(body)))
 	case yes:
-		return "Done. The company answered: " + terminal.Printable(string(body))
+		return "Done. The company answered:\n" + terminal.Quote(string(body))
 	default:
 		return "Refused. Nothing was sent to the company."
 	}

@@ -375,5 +375,7 @@ With a limit for one payment, an agent that may pay 100 alone could pay 99 ten t
 - **What was paid before is from when the agent last asked.** Asking again updates it, and the screen says that it may be more now. We did not refuse a yes when the amount changed, because
   then small payments of the agent would cancel every question. Price: the person can see an old amount. The total still holds.
 - **`/verify` says no to every payment, and this is not a sign of an attack.** It gets no amount.
+- **The broker marks an answer that came from the company,** with the header `Answered-By: company`. A 202 or a 403 can come from both, and only ours means that nothing was sent.
+  Price: an agent that does not read the header can still mix them up.
 - **For each action at each company, and not for all of them together.** Companies can have different currencies, and later each one may have its own broker. Price: there is no "up to 1,000 everywhere".
 - **`mandate.4` and `approval.3`,** because an older broker would not count. Price: old mandates stop working.
