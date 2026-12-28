@@ -2,7 +2,7 @@
 
 What Sayag protects, from whom, and what it does not stop. Written on 2026-12-27, for the code of commit `8bc0344`.
 The alerts for companies (`GET /alerts`) were added on the same day: P7, T15, N10 and point 4 in section 6. So was the split of signing from
-checking: section 2, T16, T17, N2, N11 and N12.
+checking: section 2, T16, T17, N2, N11 and N12. The list of targets was added on 2026-12-28: T23 and N14.
 
 It is for a company that thinks about putting this guard in front of its service, and for anyone who reviews the project. **This
 is a learning project, and it is not ready for real customers.** The reasons are in [section 5](#5-what-is-not-solved).
@@ -119,6 +119,7 @@ The type is from STRIDE: **S**poofing, **T**ampering, **R**epudiation, **I**nfor
 | T20 | Pays more than the person allowed, with a strange amount or with two amounts in one request | A1, A4 | T, E | An amount has one way to write it, and it is read from the same text that the company receives. The currency is in the form, and the agent does not send it. No limit in the mandate means no payment. The authority checks it again | `TestPayments`, `TestAmount`, `TestAuthorityChecksTheAmountAgain` |
 | T21 | Splits a large payment into many small ones | A1 | E | A total in the mandate: over the part that the agent may pay alone the person is asked, and over the whole it is denied | `TestSplitPayments`, `TestApprovalsAndTheTotal` |
 | T22 | Sends many payments at the same moment, when there is money for one | A1 | E | The sum and the new payment are in one transaction, before the payment is sent | `TestPaymentsTogether`, `TestPayTogether` |
+| T23 | Swaps the target. A stranger tells the agent that an account or an address changed, and the agent believes it | A1 | T, I | The mandate lists the targets that the person knows. For any other one the person is asked, and the authority writes the warning from the signed mandate. **The person can still say yes** | `TestStrangerChangesTheTarget`, `TestBrokerCannotHideTheWarning`, `scripts/demo.sh` |
 
 **The checker and the builder are the same.** We wrote the attacks and the fixes, so there may be flaws that we did not think of.
 No outside person tested it.
@@ -142,9 +143,12 @@ The order is our opinion of the risk **if this were used with real customers**. 
 | N11 | **The authority is broken into, or someone answers in its place.** The first can write any mandate. The second can say "not revoked" | High | Agents and companies cannot reach it, and its container has read-only files and no capabilities. The answer about a revoke is not signed | Keep the key in a KMS, and certificates between the two programs |
 | N12 | **The authority stops, or is slow.** Then every request is denied, at every company | Medium | Nothing. It is the price of a revoke that works at once | More than one authority with a shared database |
 | N13 | **The total is smaller than it looks.** It is for one mandate and one company. Two mandates that work are two totals, and a lost database of the broker starts from zero | Medium | The program that gives a mandate says so, and names the mandate that was there before. The broker writes a line when it starts with a new database | A total for the person, counted at the authority |
+| N14 | **A false target that the person listed.** The stranger reached the person before the mandate, or broke into the real email account. Then nothing is asked | Medium | The person sees the list before they sign. For money, the limit and the total | A check of the name of the owner at the bank |
 
 Smaller limits, in no order:
 
+- **The list of targets is not secret.** Whoever holds the mandate can read it.
+- **A street address is not a target.** It is free text, so the person is asked and gets no warning that it is new.
 - **A question reaches the person only on this computer.** If the terminal program is closed, nobody is told, and the request ends as a no.
 - **The claim is the only fact that the question checks.** A new address with no city looks fine to the broker.
 - **The log shows what the broker decided,** not whether the company carried it out, and not the details, such as the new address.
