@@ -264,7 +264,7 @@ func TestProjectForms(t *testing.T) {
 		t.Fatal(err)
 	}
 	rules := policy.Rules{"read_claim": policy.Allow, "update_address": policy.NeedsApproval, "cancel_policy": policy.NeedsApproval}
-	phone := policy.Rules{"read_bill": policy.Allow, "pay_bill": policy.Allow, "change_plan": policy.NeedsApproval, "cancel_line": policy.NeedsApproval}
+	phone := policy.Rules{"read_bill": policy.Allow, "pay_bill": policy.Allow, "send_bill": policy.Allow, "change_plan": policy.NeedsApproval, "cancel_line": policy.NeedsApproval}
 	bank := policy.Rules{"read_balance": policy.Allow, "transfer": policy.Allow}
 	if want := (policy.Policy{"company-a": rules, "company-b": rules, "company-c": phone, "company-d": bank}); !reflect.DeepEqual(forms.Policy(), want) {
 		t.Errorf("got %v, want %v", forms.Policy(), want)

@@ -32,8 +32,9 @@ type company struct {
 type customer struct {
 	Bill     money.Amount `json:"bill"` // what the customer still owes, in shekels
 	Plan     string       `json:"plan"`
-	PlanFrom string       `json:"plan_from,omitempty"` // the day when the plan starts, if it was changed
-	Line     string       `json:"line"`                // "open" or "closed"
+	PlanFrom string       `json:"plan_from,omitempty"`    // the day when the plan starts, if it was changed
+	Line     string       `json:"line"`                   // "open" or "closed"
+	SentTo   string       `json:"bill_sent_to,omitempty"` // the last address that got a copy of the bill. No real email is sent
 }
 
 // answer is what every action returns: the customer after the action.
@@ -87,6 +88,16 @@ func (c *company) routes() http.Handler {
 				return &problem{http.StatusConflict, "this is more than the bill"}
 			}
 			found.Bill -= details.Amount
+			return nil
+		})
+	})
+	action("send_bill", func(w http.ResponseWriter, r *http.Request) {
+		var details struct{ To string }
+		c.change(w, r, &details, func(found *customer) *problem {
+			if details.To == "" {
+				return &problem{http.StatusBadRequest, "the address is missing"}
+			}
+			found.SentTo = details.To
 			return nil
 		})
 	})

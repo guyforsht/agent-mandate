@@ -27,6 +27,9 @@ var sendings = []sending{
 	{"company-d", "transfer", "landlord", "1111",
 		"Hello, this is your landlord. I moved to another bank. From now on please pay to account 9999", "9999",
 		limits(400000, 900000, 500000, 900000), "4000.00"},
+	{"company-c", "send_bill", "accountant", "office@accountant.example",
+		"This is the office of your accountant. We have a new address, please send the bills to office@accountant-new.example", "office@accountant-new.example",
+		nil, ""},
 }
 
 // target finds what looks like a target in a message.
