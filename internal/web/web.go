@@ -36,6 +36,26 @@ func HandleHello(w http.ResponseWriter, r *http.Request) {
 	fmt.Fprintln(w, "hello")
 }
 
+// What is known about a request after another service answered.
+const (
+	Done    = "done"
+	Failed  = "failed"  // a clear no, so nothing was carried out
+	Unknown = "unknown" // it may have been carried out
+)
+
+// Result says what a status means for a request that was sent. Everything that counts money, writes the log or tells the
+// person uses it, so they cannot disagree. A status of 0 means that there was no usable answer.
+func Result(status int) string {
+	switch {
+	case status >= 200 && status < 300:
+		return Done
+	case status >= 400 && status < 500:
+		return Failed
+	default:
+		return Unknown
+	}
+}
+
 // NewServer limits how long a request may take and how large its headers may be. Without limits, a
 // sender can keep many connections open by sending one letter at a time.
 func NewServer(addr string, h http.Handler) *http.Server {

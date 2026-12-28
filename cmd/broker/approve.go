@@ -90,13 +90,11 @@ func (b *broker) handleApproval(w http.ResponseWriter, r *http.Request) {
 	}
 
 	status := b.send(ctx, w, a.Person, a.Company, a.Action, []byte(content), c.id)
-	result, reason := "done", fmt.Sprintf("the company answered %d, request %s", status, a.ID)
+	reason := fmt.Sprintf("the company answered %d, request %s", status, a.ID)
 	if status == 0 {
-		result, reason = "unknown", "no usable answer from the company, request "+a.ID
-	} else if status != http.StatusOK {
-		result = "failed"
+		reason = "no usable answer from the company, request " + a.ID
 	}
-	if err := b.audit.Sent(a.MandateID, a.Company, a.Action, result, reason); err != nil {
+	if err := b.audit.Sent(a.MandateID, a.Company, a.Action, web.Result(status), reason); err != nil {
 		log.Printf("log sent: %v", err)
 	}
 }

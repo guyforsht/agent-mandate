@@ -2,12 +2,12 @@ package main
 
 import (
 	"log"
-	"net/http"
 
 	"agent-mandate/internal/mandate"
 	"agent-mandate/internal/money"
 	"agent-mandate/internal/policy"
 	"agent-mandate/internal/store"
+	"agent-mandate/internal/web"
 )
 
 // counted is what count found out about a payment.
@@ -46,7 +46,7 @@ func (b *broker) count(p store.Payment, limit mandate.Limit, d policy.Decision) 
 // settle takes a payment back if the company clearly refused it. With any other answer, or none, the money may be gone, so
 // the payment stays counted.
 func (b *broker) settle(payment int64, status int) {
-	if payment == 0 || status < http.StatusBadRequest || status >= http.StatusInternalServerError {
+	if payment == 0 || web.Result(status) != web.Failed {
 		return
 	}
 	if err := b.db.TakeBack(payment); err != nil {

@@ -22,6 +22,7 @@ import (
 	"time"
 
 	"agent-mandate/internal/terminal"
+	"agent-mandate/internal/web"
 )
 
 const pollEvery = 2 * time.Second
@@ -163,8 +164,11 @@ func (c *client) answer(r request, yes bool) string {
 	case err != nil:
 		// Not "failed": the authority may have received the answer.
 		return "No answer from the authority, so it is not known what happened: " + err.Error()
-	case status != http.StatusOK:
+	case web.Result(status) == web.Failed:
 		return fmt.Sprintf("NOT DONE (%d): %s", status, terminal.Printable(string(body)))
+	case web.Result(status) == web.Unknown:
+		return fmt.Sprintf("It is NOT KNOWN what happened (%d): %s\nIt may have been done. Check at the company before you approve it again.",
+			status, terminal.Printable(string(body)))
 	case yes:
 		return "Done. The company answered: " + terminal.Printable(string(body))
 	default:
@@ -319,7 +323,8 @@ func describePaid(r request) string {
 	if r.Paid == "" || r.Paid == "unknown" {
 		paid = "WARNING: the broker did not say"
 	}
-	return fmt.Sprintf("Before:  %s\nLimit:   %s for all the payments of this mandate together\n", paid, terminal.Printable(r.Total))
+	return fmt.Sprintf("Before:  %s\nLimit:   %s for all the payments of this mandate together\n"+
+		"What was paid before is from the moment when the agent last asked. It may be more now.\n", paid, terminal.Printable(r.Total))
 }
 
 // describeClaim explains the status of the claim. Anything but a known status is a warning.

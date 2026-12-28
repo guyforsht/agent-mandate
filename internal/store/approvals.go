@@ -122,7 +122,7 @@ func findApproval(db interface {
 }
 
 // AskApproval saves a request that waits for the person, and returns its id. If the same
-// request already waits, it returns the id of that one. The id in a is ignored.
+// request already waits, it returns the id of that one, with what was paid until now. The id in a is ignored.
 func (s *Store) AskApproval(a Approval, now time.Time) (string, error) {
 	if a.Person == "" || a.MandateID == "" {
 		return "", errMissing
@@ -134,8 +134,18 @@ func (s *Store) AskApproval(a Approval, now time.Time) (string, error) {
 	defer tx.Rollback() // does nothing after Commit
 
 	id, err := findApproval(tx, a, now)
-	if err != nil || id != "" {
-		return id, err
+	if err != nil {
+		return "", err
+	}
+	if id != "" {
+		// The agent may have paid since the first time, and the person must not decide by the old amount.
+		if _, err := tx.Exec(`UPDATE approvals SET paid = ? WHERE id = ?`, a.Paid, id); err != nil {
+			return "", fmt.Errorf("update approval: %w", err)
+		}
+		if err := tx.Commit(); err != nil {
+			return "", fmt.Errorf("update approval: %w", err)
+		}
+		return id, nil
 	}
 
 	id = rand.Text()
