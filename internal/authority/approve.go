@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"agent-mandate/internal/approval"
+	"agent-mandate/internal/audit"
 	"agent-mandate/internal/form"
 	"agent-mandate/internal/link"
 	"agent-mandate/internal/mandate"
@@ -37,9 +38,10 @@ type Waiting struct {
 	Says    string `json:"says"`
 	Changes string `json:"changes"`
 	YouLose string `json:"you_lose"`
-	Amount  string `json:"amount"` // with the currency, from our copy of the form. Empty if there is no money
-	Paid    string `json:"paid"`   // what was paid with this mandate before, according to the broker, or "unknown"
-	Total   string `json:"total"`  // the most that this mandate allows for all the payments together
+	Amount  string `json:"amount"`  // with the currency, from our copy of the form. Empty if there is no money
+	Paid    string `json:"paid"`    // what was paid with this mandate before, according to the broker, or "unknown"
+	Unclear string `json:"unclear"` // the part of it with no clear answer from the company, "unknown", or empty if there is none
+	Total   string `json:"total"`   // the most that this mandate allows for all the payments together
 	// Target is to whom or to where it goes, and TargetName is the word of the person for it. A target with no name is not in the
 	// list that they signed, which is Targets. All of it comes from the signed mandate and request, and not from the broker.
 	Target     string           `json:"target"`
@@ -76,7 +78,7 @@ func (a *Authority) handleWaiting(w http.ResponseWriter, r *http.Request) {
 			targetName, _ = mandate.NameOf(q.Targets, target)
 		}
 		list = append(list, Waiting{q.ID, q.Agent, q.Company, q.Action, q.Details, q.Claim,
-			action.Says, action.Changes, action.YouLose, amount, q.Paid, total, target, targetName, q.Targets, q.ExpiresAt})
+			action.Says, action.Changes, action.YouLose, amount, q.Paid, q.Unclear, total, target, targetName, q.Targets, q.ExpiresAt})
 	}
 	web.WriteJSON(w, http.StatusOK, list)
 }
@@ -87,7 +89,7 @@ func (a *Authority) handleRefuse(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	if err := a.Audit.Decision(q.MandateID, q.Company, q.Action, policy.Deny, "refused by the person, request "+q.ID); err != nil {
+	if err := a.logAbout(q).Decision(q.MandateID, q.Company, q.Action, policy.Deny, "refused by the person, request "+q.ID); err != nil {
 		log.Printf("log decision: %v", err)
 	}
 	web.WriteJSON(w, http.StatusOK, map[string]string{"status": "refused"})
@@ -108,7 +110,7 @@ func (a *Authority) handleApprove(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	// The broker still has the last word, so this says only what the person answered.
-	if err := a.Audit.Approved(q.MandateID, q.Person, q.Company, q.Action, "request "+q.ID); err != nil {
+	if err := a.logAbout(q).Approved(q.MandateID, q.Person, q.Company, q.Action, "request "+q.ID); err != nil {
 		log.Printf("log approval: %v", err)
 		web.WriteError(w, http.StatusForbidden, "cannot log the decision")
 		return
@@ -134,7 +136,7 @@ func (a *Authority) handleApprove(w http.ResponseWriter, r *http.Request) {
 	if status == 0 || status == http.StatusBadGateway { // the broker, or the company behind it, did not say what happened
 		reason = "no usable answer, request " + q.ID
 	}
-	if err := a.Audit.Sent(q.MandateID, q.Company, q.Action, web.Result(status), reason); err != nil {
+	if err := a.logAbout(q).Sent(q.MandateID, q.Company, q.Action, web.Result(status), reason); err != nil {
 		log.Printf("log sent: %v", err)
 	}
 }
@@ -244,10 +246,18 @@ func (a *Authority) Expire(now time.Time) {
 		return
 	}
 	for _, q := range list {
-		if err := a.Audit.Decision(q.MandateID, q.Company, q.Action, policy.Deny, "nobody answered in time, request "+q.ID); err != nil {
+		if err := a.logAbout(q).Decision(q.MandateID, q.Company, q.Action, policy.Deny, "nobody answered in time, request "+q.ID); err != nil {
 			log.Printf("log decision: %v", err)
 		}
 	}
+}
+
+// logAbout returns the log for lines about this request, with the amount if it is a payment.
+func (a *Authority) logAbout(q store.Approval) *audit.Log {
+	if amount := a.Forms.Amount(q.Company, q.Action, []byte(q.Details)); amount != nil {
+		return a.Audit.About(*amount)
+	}
+	return a.Audit
 }
 
 func publicHalf(key ed25519.PrivateKey) ed25519.PublicKey { return key.Public().(ed25519.PublicKey) }

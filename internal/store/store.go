@@ -31,7 +31,8 @@ CREATE TABLE IF NOT EXISTS audit_log (
 	company    TEXT NOT NULL,
 	action     TEXT NOT NULL,
 	result     TEXT NOT NULL,
-	reason     TEXT NOT NULL
+	reason     TEXT NOT NULL,
+	amount     TEXT NOT NULL DEFAULT '' -- of a payment
 );
 -- Proofs that can still be repeated, see UseProof. Time is in seconds since 1970.
 CREATE TABLE IF NOT EXISTS used_proofs (
@@ -47,6 +48,7 @@ type Event struct {
 	MandateID, Person, Agent string
 	Company, Action          string
 	Result, Reason           string
+	Amount                   string // of a payment
 }
 
 // Store is an open database.
@@ -140,9 +142,9 @@ func (s *Store) UseProof(mandateID, proofID string, until time.Time) (bool, erro
 // AddEvent adds a line to the audit log. When it returns without an error, the line is in the file.
 func (s *Store) AddEvent(e Event) error {
 	_, err := s.db.Exec(
-		`INSERT INTO audit_log (time, event, mandate_id, person, agent, company, action, result, reason)
-		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-		time.Now().UTC().Format(time.RFC3339), e.Name, e.MandateID, e.Person, e.Agent, e.Company, e.Action, e.Result, e.Reason)
+		`INSERT INTO audit_log (time, event, mandate_id, person, agent, company, action, result, reason, amount)
+		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+		time.Now().UTC().Format(time.RFC3339), e.Name, e.MandateID, e.Person, e.Agent, e.Company, e.Action, e.Result, e.Reason, e.Amount)
 	if err != nil {
 		return fmt.Errorf("save audit event: %w", err)
 	}

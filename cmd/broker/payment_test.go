@@ -150,7 +150,7 @@ func TestAuthorityChecksTheAmountAgain(t *testing.T) {
 	_, token, _ := givePay(b, "pay_bill", mandate.Allow, limits(10000, 90000, 40000, 90000))
 	req := newAgentRequest(payPath, "Bearer "+token, `{"amount":"450.00"}`)
 	signed := b.signedRequest(req, []byte(`{"amount":"450.00"}`), token, "company-c", "pay_bill")
-	if _, err := b.authority.Ask(signed.Request, signed.Proof, "no claims", "0.00"); err == nil || err.Error() != mandate.OverLimit {
+	if _, err := b.authority.Ask(signed.Request, signed.Proof, "no claims", "0.00", ""); err == nil || err.Error() != mandate.OverLimit {
 		t.Errorf("got %v, want %q", err, mandate.OverLimit)
 	}
 	if len(waitingFor(t, b, danaSecret)) != 0 {

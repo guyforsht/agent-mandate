@@ -4,7 +4,6 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
-	"fmt"
 	"io"
 	"log"
 	"net/http"
@@ -28,14 +27,18 @@ type waitingResponse struct {
 // askPerson passes the request to the authority, which asks the person. Nothing is sent to the company, and the
 // broker does not keep the request: it comes back inside the signed approval.
 // The mandate and the details must already be checked.
-func (b *broker) askPerson(w http.ResponseWriter, r *http.Request, m mandate.Mandate, signed mandate.Request, before money.Amount) {
+func (b *broker) askPerson(w http.ResponseWriter, r *http.Request, m mandate.Mandate, signed mandate.Request, c counted) {
 	// Also if the agent hangs up. Otherwise it could choose to ask without the facts.
 	claim := b.readClaim(context.WithoutCancel(r.Context()), m.Person, signed.Company)
-	paid := ""
+	paid, unclear := "", ""
+	var amount money.Amount
 	if signed.Amount != nil {
-		paid = before.String()
+		paid, amount = c.before.String(), *signed.Amount
 	}
-	id, err := b.authority.Ask(signed.Request, signed.Proof, claim, paid)
+	if c.unclear > 0 {
+		unclear = c.unclear.String()
+	}
+	id, err := b.authority.Ask(signed.Request, signed.Proof, claim, paid, unclear)
 	decision := policy.Decision{Outcome: policy.NeedsApproval, Reason: "waiting for the person, request " + id}
 	var notAsked *link.NotAsked
 	if errors.As(err, &notAsked) {
@@ -46,10 +49,10 @@ func (b *broker) askPerson(w http.ResponseWriter, r *http.Request, m mandate.Man
 	}
 	// If this line cannot be saved, the agent gets a no. The person may still see the question, but
 	// carrying it out needs a log line of its own.
-	decision = b.logDecision(m.ID, signed.Company, signed.Action, decision)
+	decision = b.logDecision(m.ID, signed.Company, signed.Action, decision, amount)
 	if decision.Outcome != policy.NeedsApproval {
 		web.WriteError(w, http.StatusForbidden, decision.Reason)
-		b.report(m, signed, decision)
+		b.reportLater(m, signed, decision)
 		return
 	}
 	web.WriteJSON(w, http.StatusAccepted, waitingResponse{Status: "waiting for approval", Request: id})
@@ -69,7 +72,7 @@ func (b *broker) handleApproval(w http.ResponseWriter, r *http.Request) {
 		a, err = approval.Verify(sent.Approval, b.publicKey)
 	}
 	if err != nil {
-		d := b.logDecision("", "", "", policy.Decision{Reason: "approval is not valid"})
+		d := b.logDecision("", "", "", policy.Decision{Reason: "approval is not valid"}, 0)
 		web.WriteError(w, http.StatusForbidden, d.Reason)
 		return
 	}
@@ -83,20 +86,14 @@ func (b *broker) handleApproval(w http.ResponseWriter, r *http.Request) {
 	}
 	// The person approved this payment, and not going over the total that they signed.
 	decision, c := b.count(payment, mandate.Limit{MostTotal: a.Total}, decision)
-	decision = b.logDecision(a.MandateID, a.Company, a.Action, decision)
+	decision = b.logDecision(a.MandateID, a.Company, a.Action, decision, payment.Amount)
 	if decision.Outcome != policy.Allow {
 		web.WriteError(w, http.StatusForbidden, decision.Reason)
 		return
 	}
 
 	status := b.send(ctx, w, a.Person, a.Company, a.Action, []byte(content), c.id)
-	reason := fmt.Sprintf("the company answered %d, request %s", status, a.ID)
-	if status == 0 {
-		reason = "no usable answer from the company, request " + a.ID
-	}
-	if err := b.audit.Sent(a.MandateID, a.Company, a.Action, web.Result(status), reason); err != nil {
-		log.Printf("log sent: %v", err)
-	}
+	b.logSent(a.MandateID, a.Company, a.Action, status, a.ID, payment.Amount)
 }
 
 // recheck decides about a request that the person approved. The mandate was checked when the agent asked. What

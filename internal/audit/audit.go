@@ -6,6 +6,7 @@ import (
 	"io"
 	"log/slog"
 
+	"agent-mandate/internal/money"
 	"agent-mandate/internal/policy"
 	"agent-mandate/internal/store"
 )
@@ -19,11 +20,20 @@ const maxValue = 64
 type Log struct {
 	logger *slog.Logger
 	db     *store.Store
+	amount string // see About
 }
 
 // New returns a log that writes to w and to db.
 func New(w io.Writer, db *store.Store) *Log {
 	return &Log{logger: slog.New(slog.NewJSONHandler(w, nil)), db: db}
+}
+
+// About returns the same log, where each line has this amount. Zero means that there is no money, and then nothing is added.
+func (l *Log) About(amount money.Amount) *Log {
+	if amount == 0 {
+		return l
+	}
+	return &Log{logger: l.logger.With("amount", amount.String()), db: l.db, amount: amount.String()}
 }
 
 // Decision records the answer to one request: allow, needs approval or deny. The mandate id is
@@ -34,15 +44,15 @@ func (l *Log) Decision(mandateID, company, action string, outcome policy.Outcome
 	l.logger.Info("decision", "mandate_id", mandateID, "company", company, "action", action,
 		"result", result, "reason", reason)
 	return l.db.AddEvent(store.Event{Name: "decision", MandateID: mandateID, Company: company,
-		Action: action, Result: result, Reason: reason})
+		Action: action, Result: result, Reason: reason, Amount: l.amount})
 }
 
-// Sent records what a company answered to a request that a person approved.
+// Sent records what a company answered to a payment, or to a request that a person approved.
 func (l *Log) Sent(mandateID, company, action, result, reason string) error {
 	l.logger.Info("sent", "mandate_id", mandateID, "company", company, "action", action,
 		"result", result, "reason", reason)
 	return l.db.AddEvent(store.Event{Name: "sent", MandateID: mandateID, Company: company,
-		Action: action, Result: result, Reason: reason})
+		Action: action, Result: result, Reason: reason, Amount: l.amount})
 }
 
 // Approved records that a person said yes to a request. The broker makes the last checks after this, so it is
@@ -50,7 +60,7 @@ func (l *Log) Sent(mandateID, company, action, result, reason string) error {
 func (l *Log) Approved(mandateID, person, company, action, reason string) error {
 	l.logger.Info("approved", "mandate_id", mandateID, "person", person, "company", company, "action", action, "reason", reason)
 	return l.db.AddEvent(store.Event{Name: "approved", MandateID: mandateID, Person: person, Company: company,
-		Action: action, Reason: reason})
+		Action: action, Reason: reason, Amount: l.amount})
 }
 
 // Issued records that a person gave a new mandate to an agent.

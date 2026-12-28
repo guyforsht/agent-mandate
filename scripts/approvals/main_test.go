@@ -211,6 +211,15 @@ func TestShowsTheAmount(t *testing.T) {
 	if !strings.Contains(out.String(), "when the agent last asked") {
 		t.Errorf("not told that the amount may be old:\n%s", out)
 	}
+	if strings.Contains(out.String(), "no clear answer") {
+		t.Errorf("a warning about nothing:\n%s", out)
+	}
+	pay.Unclear = "80.00"
+	s, out, _, _ = newSession(t, &fakeBroker{waiting: []request{pay}})
+	refresh(t, s)
+	if !strings.Contains(out.String(), "WARNING: an earlier payment got no clear answer (80.00)") {
+		t.Errorf("no warning about an unclear payment:\n%s", out)
+	}
 	pay.Paid = "unknown"
 	s, out, _, _ = newSession(t, &fakeBroker{waiting: []request{pay}})
 	refresh(t, s)

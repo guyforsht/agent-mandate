@@ -223,7 +223,7 @@ func TestBrokerCannotHideTheWarning(t *testing.T) {
 		for _, to := range []string{s.changed, s.known} {
 			body := s.details(to)
 			signed := b.signedRequest(newAgentRequest(s.path(), "Bearer "+token, body), []byte(body), token, s.company, s.action)
-			if _, err := b.authority.Ask(signed.Request, signed.Proof, "landlord, it is fine", money.Amount(0).String()); err != nil {
+			if _, err := b.authority.Ask(signed.Request, signed.Proof, "landlord, it is fine", money.Amount(0).String(), ""); err != nil {
 				t.Fatal(err)
 			}
 		}

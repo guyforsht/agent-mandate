@@ -110,9 +110,10 @@ func TestPaymentsTogether(t *testing.T) {
 	b, company, token := newTotalBroker(t)
 	var wg sync.WaitGroup
 	for range 12 {
-		wg.Go(func() { post(b, payPath, "Bearer "+token, `{"amount":"100.00"}`) })
+		wg.Go(func() { send(b, payPath, "Bearer "+token, `{"amount":"100.00"}`) })
 	}
 	wg.Wait()
+	b.reports.Wait()
 	if company.count() != 3 {
 		t.Errorf("the company got %d payments, want 3", company.count())
 	}
@@ -192,7 +193,7 @@ func TestBrokerLiesAboutWhatWasPaid(t *testing.T) {
 		b, _, token := newTotalBroker(t)
 		const body = `{"amount":"250.00"}`
 		signed := b.signedRequest(newAgentRequest(payPath, "Bearer "+token, body), []byte(body), token, "company-c", "pay_bill")
-		if _, err := b.authority.Ask(signed.Request, signed.Proof, "no claims", sent); err != nil {
+		if _, err := b.authority.Ask(signed.Request, signed.Proof, "no claims", sent, ""); err != nil {
 			t.Fatal(err)
 		}
 		if got := waitingFor(t, b, danaSecret)[0]; got.Paid != want || !strings.HasPrefix(got.Total, "1000.00") {

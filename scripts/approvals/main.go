@@ -39,8 +39,9 @@ type request struct {
 	Says    string `json:"says"` // Says and YouLose are the words of the company
 	Changes string `json:"changes"`
 	YouLose string `json:"you_lose"`
-	Amount  string `json:"amount"` // with the currency. Empty if this is not a payment
-	Paid    string `json:"paid"`   // what was paid with this mandate before, according to the broker
+	Amount  string `json:"amount"`  // with the currency. Empty if this is not a payment
+	Paid    string `json:"paid"`    // what was paid with this mandate before, according to the broker
+	Unclear string `json:"unclear"` // the part of it with no clear answer from the company
 	Total   string `json:"total"`
 	// Target is to whom or to where it goes. TargetName is the word of the person for it, and empty if it is not in Targets, their list.
 	Target     string           `json:"target"`
@@ -351,7 +352,12 @@ func describePaid(r request) string {
 	if r.Paid == "" || r.Paid == "unknown" {
 		paid = "WARNING: the broker did not say"
 	}
-	return fmt.Sprintf("Before:  %s\nLimit:   %s for all the payments of this mandate together\n"+
+	unclear := ""
+	if r.Unclear != "" {
+		unclear = fmt.Sprintf("WARNING: an earlier payment got no clear answer (%s). It may have been paid, and this may be the same one again.\n"+
+			"Check at the company before you approve.\n", terminal.Printable(r.Unclear))
+	}
+	return unclear + fmt.Sprintf("Before:  %s\nLimit:   %s for all the payments of this mandate together\n"+
 		"What was paid before is from the moment when the agent last asked. It may be more now.\n", paid, terminal.Printable(r.Total))
 }
 

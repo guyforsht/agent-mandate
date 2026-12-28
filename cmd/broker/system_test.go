@@ -164,6 +164,13 @@ func (s *system) handler(req *http.Request) http.Handler {
 
 // post sends a signed request. The authority expects a person, and ignores the signature of the agent.
 func post(s *system, path, authorization, body string) *httptest.ResponseRecorder {
+	rec := send(s, path, authorization, body)
+	s.reports.Wait() // so the test sees them
+	return rec
+}
+
+// send is post without waiting for the reports. Many can run together.
+func send(s *system, path, authorization, body string) *httptest.ResponseRecorder {
 	req, rec := newAgentRequest(path, authorization, body), httptest.NewRecorder()
 	s.handler(req).ServeHTTP(rec, req)
 	return rec

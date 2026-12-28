@@ -3,6 +3,7 @@ package main
 import (
 	"bytes"
 	"context"
+	"fmt"
 	"io"
 	"log"
 	"net/http"
@@ -11,6 +12,7 @@ import (
 	"time"
 
 	"agent-mandate/internal/mandate"
+	"agent-mandate/internal/money"
 	"agent-mandate/internal/policy"
 	"agent-mandate/internal/proof"
 	"agent-mandate/internal/store"
@@ -26,7 +28,7 @@ func (b *broker) handleForward(w http.ResponseWriter, r *http.Request) {
 	// mandate could be revoked in the meantime, and the request would still be sent.
 	body, bodyErr := io.ReadAll(http.MaxBytesReader(w, r.Body, web.MaxBodySize))
 	if bodyErr != nil { // the agent signed all of it, so part of it cannot be checked
-		decision := b.logDecision("", company, action, policy.Decision{Reason: "cannot read the request body"})
+		decision := b.logDecision("", company, action, policy.Decision{Reason: "cannot read the request body"}, 0)
 		web.WriteError(w, http.StatusBadRequest, decision.Reason)
 		return
 	}
@@ -56,17 +58,20 @@ func (b *broker) handleForward(w http.ResponseWriter, r *http.Request) {
 	}
 	decision, c := b.count(payment, limit, decision)
 	if decision.Outcome == policy.NeedsApproval {
-		b.askPerson(w, r, m, signed, c.before)
+		b.askPerson(w, r, m, signed, c)
 		return
 	}
-	decision = b.logDecision(m.ID, company, action, decision)
+	decision = b.logDecision(m.ID, company, action, decision, payment.Amount)
 	if decision.Outcome != policy.Allow {
 		web.WriteError(w, status, decision.Reason)
-		b.report(m, signed, decision)
+		b.reportLater(m, signed, decision)
 		return
 	}
-	b.send(r.Context(), w, m.Person, company, action, []byte(content), c.id)
-	b.report(m, signed, decision)
+	answer := b.send(r.Context(), w, m.Person, company, action, []byte(content), c.id)
+	if c.id != 0 {
+		b.logSent(m.ID, company, action, answer, "", payment.Amount)
+	}
+	b.reportLater(m, signed, decision)
 }
 
 // signedRequest collects what Check needs.
@@ -91,6 +96,7 @@ func (b *broker) send(ctx context.Context, w http.ResponseWriter, person, compan
 	req, err := http.NewRequestWithContext(ctx, http.MethodPost, target, bytes.NewReader(body))
 	if err != nil {
 		log.Printf("forward to %s: %v", company, err)
+		b.settle(payment, 0)
 		web.WriteError(w, http.StatusInternalServerError, "could not ask the company")
 		return 0
 	}
@@ -98,6 +104,7 @@ func (b *broker) send(ctx context.Context, w http.ResponseWriter, person, compan
 	resp, err := companyClient.Do(req)
 	if err != nil {
 		log.Printf("forward to %s: %v", company, err)
+		b.settle(payment, 0)
 		web.WriteError(w, http.StatusBadGateway, "the company did not answer")
 		return 0
 	}
@@ -106,6 +113,7 @@ func (b *broker) send(ctx context.Context, w http.ResponseWriter, person, compan
 	// say what happened to a request that the person approved.
 	if resp.StatusCode < 200 || resp.StatusCode > 599 {
 		log.Printf("forward to %s: status %d", company, resp.StatusCode)
+		b.settle(payment, 0)
 		web.WriteError(w, http.StatusBadGateway, "the answer of the company is not valid, so it is not known what happened")
 		return 0
 	}
@@ -124,6 +132,20 @@ func (b *broker) send(ctx context.Context, w http.ResponseWriter, person, compan
 
 // answeredBy is a header that is there only if the answer is from the company.
 const answeredBy = "Answered-By"
+
+// logSent writes what the company answered. approved is the id of the request if a person approved it.
+func (b *broker) logSent(mandateID, company, action string, status int, approved string, amount money.Amount) {
+	reason := fmt.Sprintf("the company answered %d", status)
+	if status == 0 {
+		reason = "no usable answer from the company"
+	}
+	if approved != "" {
+		reason += ", request " + approved
+	}
+	if err := b.audit.About(amount).Sent(mandateID, company, action, web.Result(status), reason); err != nil {
+		log.Printf("log sent: %v", err)
+	}
+}
 
 // companyClient sends requests to companies.
 var companyClient = web.NewClient(5 * time.Second)

@@ -1,9 +1,11 @@
 package store
 
 import (
+	"database/sql"
 	"path/filepath"
 	"sync"
 	"testing"
+	"time"
 
 	"agent-mandate/internal/money"
 )
@@ -102,5 +104,68 @@ func TestPayFails(t *testing.T) {
 	s.Close()
 	if id, err := s.Pay(bill, never); err == nil || id != 0 {
 		t.Error("saved in a closed database")
+	}
+}
+
+func TestUnclear(t *testing.T) {
+	s := openTestStore(t)
+	check := func(name string, at time.Time, want money.Amount) {
+		t.Helper()
+		if got, err := s.Unclear(bill, at); err != nil || got != want {
+			t.Errorf("%s: %s, %v, want %s", name, got, err, want)
+		}
+	}
+	now, later := time.Now(), time.Now().Add(time.Minute)
+	id := pay(t, s, bill)
+	check("on its way", now, 0)
+	check("the broker stopped before the answer", later, 100)
+	if err := s.Answered(id, true); err != nil {
+		t.Fatal(err)
+	}
+	check("a clear yes", later, 0)
+	if err := s.Answered(pay(t, s, bill), false); err != nil {
+		t.Fatal(err)
+	}
+	check("no clear answer", now, 100)
+
+	other := bill
+	other.MandateID = "m-2"
+	if got, err := s.Unclear(other, later); err != nil || got != 0 {
+		t.Errorf("another mandate: %s, %v", got, err)
+	}
+	s.Close()
+	if _, err := s.Unclear(bill, now); err == nil {
+		t.Error("no error without the database")
+	}
+}
+
+// Payments and log lines from before these columns stay, and nothing that is old becomes unclear.
+func TestOldPayments(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "broker.db")
+	db, err := sql.Open("sqlite", path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := db.Exec(`CREATE TABLE payments (id INTEGER PRIMARY KEY, mandate_id TEXT NOT NULL, company TEXT NOT NULL,
+		action TEXT NOT NULL, amount INTEGER NOT NULL, alone INTEGER NOT NULL, time TEXT NOT NULL);
+		INSERT INTO payments VALUES (1, 'm-1', 'company-c', 'pay_bill', 300, 1, '2026-12-27T10:00:00Z');
+		CREATE TABLE audit_log (id INTEGER PRIMARY KEY, time TEXT NOT NULL, event TEXT NOT NULL, mandate_id TEXT NOT NULL,
+		person TEXT NOT NULL, agent TEXT NOT NULL, company TEXT NOT NULL, action TEXT NOT NULL, result TEXT NOT NULL, reason TEXT NOT NULL)`); err != nil {
+		t.Fatal(err)
+	}
+	db.Close()
+	s, err := Open(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer s.Close()
+	if _, all := sums(t, s, bill); all != 300 {
+		t.Errorf("paid %s, want 3.00", all)
+	}
+	if got, err := s.Unclear(bill, time.Now()); err != nil || got != 0 {
+		t.Errorf("unclear: %s, %v", got, err)
+	}
+	if err := s.AddEvent(Event{Name: "decision", Amount: "3.00"}); err != nil {
+		t.Error(err)
 	}
 }
