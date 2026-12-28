@@ -39,7 +39,7 @@ func (a *Authority) handleRevocation(w http.ResponseWriter, r *http.Request) {
 }
 
 // handleQuestion answers POST /questions: a broker says that a request needs approval. Nothing that the broker
-// says is believed, except the claim and what was paid before. The rest is in the request that the agent signed, and it is checked here
+// says is believed, except the claim, and what was paid before. The rest is in the request that the agent signed, and it is checked here
 // again. So a dishonest company cannot ask the person something that their agent did not ask for.
 func (a *Authority) handleQuestion(w http.ResponseWriter, r *http.Request) {
 	var q link.Question
@@ -75,15 +75,18 @@ func (a *Authority) handleQuestion(w http.ResponseWriter, r *http.Request) {
 	if a.Forms.HasClaims(company) {
 		claim = approval.CleanClaim(q.Claim)
 	}
-	var paid string
+	var paid, unclear string
 	var total money.Amount
 	if limit := m.Companies[company][action].Limit; limit != nil {
 		paid, total = cleanPaid(q.Paid), limit.MostTotal
+		if q.Unclear != "" {
+			unclear = cleanPaid(q.Unclear)
+		}
 	}
 	now := time.Now()
 	question := store.Approval{
 		MandateID: m.ID, Person: m.Person, Agent: m.Agent, Company: company, Action: action,
-		Details: content, Claim: claim, Meaning: a.Forms.Meaning(company, action), Paid: paid, Total: total,
+		Details: content, Claim: claim, Meaning: a.Forms.Meaning(company, action), Paid: paid, Unclear: unclear, Total: total,
 		Targets: m.Companies[company][action].Targets, ExpiresAt: now.Add(approvalTime),
 	}
 	if m.ExpiresAt.Before(question.ExpiresAt) {
@@ -101,7 +104,7 @@ func (a *Authority) handleQuestion(w http.ResponseWriter, r *http.Request) {
 	}
 	// If this line cannot be saved, the agent gets a no. The request may stay in the list, but
 	// approving it needs a log line of its own.
-	if err := a.Audit.Decision(m.ID, company, action, policy.NeedsApproval, "waiting for the person, request "+id); err != nil {
+	if err := a.logAbout(question).Decision(m.ID, company, action, policy.NeedsApproval, "waiting for the person, request "+id); err != nil {
 		log.Printf("log question: %v", err)
 		web.WriteError(w, http.StatusInternalServerError, "cannot log the decision")
 		return

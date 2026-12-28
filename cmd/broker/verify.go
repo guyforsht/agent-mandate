@@ -6,11 +6,13 @@ import (
 	"io"
 	"log"
 	"net/http"
+	"sync"
 
 	"agent-mandate/internal/audit"
 	"agent-mandate/internal/form"
 	"agent-mandate/internal/link"
 	"agent-mandate/internal/mandate"
+	"agent-mandate/internal/money"
 	"agent-mandate/internal/person"
 	"agent-mandate/internal/policy"
 	"agent-mandate/internal/store"
@@ -28,6 +30,7 @@ type broker struct {
 	policy    policy.Policy     // the rules in the forms
 	companies map[string]string // name to address
 	strangers recent            // which stolen mandates the authority heard about
+	reports   sync.WaitGroup    // the reports that are on their way, see reportLater
 }
 
 // memory is what mandate.Check asks about: the broker remembers used proofs, and the authority knows the revokes.
@@ -78,7 +81,7 @@ func (b *broker) handleVerify(w http.ResponseWriter, r *http.Request) {
 	}
 	if err != nil {
 		const reason = "request is not valid JSON"
-		b.logDecision("", "", "", policy.Decision{Reason: reason})
+		b.logDecision("", "", "", policy.Decision{Reason: reason}, 0)
 		web.WriteJSON(w, http.StatusBadRequest, verifyResponse{Reason: reason})
 		return
 	}
@@ -90,14 +93,14 @@ func (b *broker) handleVerify(w http.ResponseWriter, r *http.Request) {
 	case mandate.NoTarget:
 		fromMandate.Reason = noTargetHere
 	}
-	decision := b.logDecision(m.ID, req.Company, req.Action, b.policy.Decide(fromMandate, req.Company, req.Action))
+	decision := b.logDecision(m.ID, req.Company, req.Action, b.policy.Decide(fromMandate, req.Company, req.Action), 0)
 	web.WriteJSON(w, http.StatusOK, verifyResponse{Allowed: decision.Outcome == policy.Allow, Reason: decision.Reason})
 }
 
 // logDecision records a decision and returns the one to act on. Every decision must be in the
-// log, so if anything but a no cannot be saved, the answer becomes no.
-func (b *broker) logDecision(mandateID, company, action string, d policy.Decision) policy.Decision {
-	err := b.audit.Decision(mandateID, company, action, d.Outcome, d.Reason)
+// log, with the amount if it is a payment. So if anything but a no cannot be saved, the answer becomes no.
+func (b *broker) logDecision(mandateID, company, action string, d policy.Decision, amount money.Amount) policy.Decision {
+	err := b.audit.About(amount).Decision(mandateID, company, action, d.Outcome, d.Reason)
 	if err == nil {
 		return d
 	}

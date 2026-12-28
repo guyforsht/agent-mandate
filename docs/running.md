@@ -92,6 +92,8 @@ curl -s -X POST localhost:8080$path -d "$details" \
 `80.00` is paid at once. Send it again, and it waits for dana: together it is more than 150. `300.01` is denied. An amount is a text with two digits after the dot.
 The totals are for this mandate. A new mandate starts from zero, so revoke the old one.
 
+If the company gives no clear answer, for example because it is down, nobody knows whether the payment happened. The next payment then waits for dana, with a warning. Check at the company before you say yes.
+
 ### Send only to someone that you know
 
 `company-d` is a bank, and also here no real money moves. For `transfer`, `scripts/give` asks to whom the agent may send. Answer `alone`, then `landlord 1111`, an empty line,
@@ -266,7 +268,7 @@ kubectl -n agent-mandate port-forward deployment/authority 8081:8081
 kubectl -n agent-mandate port-forward service/broker 8080:8080
 ```
 
-**The files with the authority were not run in Kubernetes yet.** The last run there was before the split (attempt 15).
+The last run there is attempt 16 in [findings.md](findings.md), with `kind` instead of `minikube`.
 
 Now give a mandate with the same command as in "Try it by hand". Then hand it to the agent and
 run it. The same commands work again for a new mandate.

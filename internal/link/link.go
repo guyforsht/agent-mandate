@@ -50,9 +50,11 @@ type Question struct {
 	Body    []byte `json:"body"`
 	Mandate string `json:"mandate"`
 	Proof   string `json:"proof"`
-	// Claim and Paid are the only things that the broker adds. The authority accepts only known words, and an amount.
+	// Claim, Paid and Unclear are the only things that the broker adds. The authority accepts only known words, and an amount.
 	Claim string `json:"claim"`
 	Paid  string `json:"paid"` // what was paid with this mandate before. Empty if there is no money
+	// Unclear is the part of Paid where the company gave no clear answer. Empty if there is none.
+	Unclear string `json:"unclear"`
 }
 
 // Asked is the answer when the question waits for the person.
@@ -111,9 +113,9 @@ func (c *Client) IsRevoked(person, id string) (bool, error) {
 
 // Ask passes a question to the person, and returns its id. If the authority decided that the person must not be
 // asked, the error is a *NotAsked.
-func (c *Client) Ask(r proof.Request, signature, claim, paid string) (string, error) {
+func (c *Client) Ask(r proof.Request, signature, claim, paid, unclear string) (string, error) {
 	var asked Asked
-	status, reason, err := c.post(QuestionsPath, Question{r.Method, r.URI, r.Body, r.Mandate, signature, claim, paid}, &asked)
+	status, reason, err := c.post(QuestionsPath, Question{r.Method, r.URI, r.Body, r.Mandate, signature, claim, paid, unclear}, &asked)
 	switch {
 	case err != nil:
 		return "", err

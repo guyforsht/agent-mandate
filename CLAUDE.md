@@ -107,6 +107,7 @@ hour is a no.
 - A payment without a limit and a total in the mandate is denied. The limit of the person for one payment can be lower than the one of the company, and never higher.
 - A target (to whom or to where something goes) that is not in the list of the mandate always waits for the person, with a warning that the authority writes. No list is a no.
 - A payment is checked against the total and saved in one step, before it is sent. It is given back only after a clear no (4xx) from the company.
+- After a payment with no clear answer, the next one of that action waits for the person.
 - The customer is taken from the verified mandate, never from what the agent wrote.
 - Issuing, revoking and approving need the person's credential, which the agent must never have.
   An agent can never approve its own request.

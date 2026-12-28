@@ -59,8 +59,8 @@ each new company.
 the new one the name `company-b` does not exist there: `wget: bad address 'company-b:8080'`. `scripts/demo.sh` checks this
 each time it runs. It has to be run by hand, and it is not part of the tests on GitHub.
 
-**What is left.** The network is still the only protection. In Kubernetes the rules accept only the broker, but we never tried one company
-against the other there. The better fix is that a company recognizes the broker by a certificate. It is not built.
+**What is left.** The network is still the only protection. In Kubernetes the rules accept only the broker, and a pod with the labels of a
+company could not reach the others there (attempt 16). The better fix is that a company recognizes the broker by a certificate. It is not built.
 
 **The lesson.** We asked "can the agent reach a company?" and forgot to ask "who else can?".
 

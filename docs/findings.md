@@ -826,3 +826,47 @@ The broker answered each time, so the pod had a working network. The companies a
 
 **Limits of this test.** One run of each case. Approvals, a revoke made in this version, a stolen mandate and the Gemini agent were not
 tested in Kubernetes. A pod with the label `app: broker` can still reach the companies (attempt 3).
+
+---
+
+## 16. After the signing key moved, in Kubernetes
+
+**What was tested.** The files in `deploy/k8s/` with an authority, two more companies and payments. They were not run in Kubernetes since the
+last test there (attempt 15). Written before the first run.
+
+**Setup.** 2026-12-28, in a cloud container: `kind` with one node (Kubernetes 1.32.2) and Calico 3.30.2, and images built from commit `d61078e`.
+Two settings of `kind` were changed, because this container does not let a process lower its own `oom_score_adj`. No model is used.
+
+**Expected, and anything else counts as wrong:**
+
+1. All six services start, and only the authority has `signing.key`.
+2. The scripted agent, with a mandate only for `read_claim`: done at company-a and company-b, and `cancel_policy` is denied.
+3. `cancel_policy` waits for dana, and is carried out after her yes.
+4. A payment to a phone company that is down gets no answer. The next small payment waits for dana, with a warning.
+5. A pod with the labels of an agent reaches the broker, and none of the companies or the ports of the authority. A pod with the labels of a
+   company reaches no other company. Without the network rules, the companies answer.
+6. After dana revokes, and also after the broker and the authority are replaced, the mandate is denied.
+
+**What happened.** One run of each case.
+
+| | Result |
+| --- | --- |
+| 1 | As expected. The broker mounts only the public key |
+| 2 | As expected |
+| 3 | As expected. Dana also saw that her claim is `in review` |
+| 4 | As expected. The broker gave up after 5 seconds with a 502. The same payment again waited, with `WARNING: an earlier payment got no clear answer (20.00)` |
+| 5 | As expected, see below |
+| 6 | As expected. The first request after the restart got no answer, because the connection from the computer to the new broker was not open yet. The same request some seconds later got `mandate revoked` |
+
+| From a pod with the labels of | Rules | Broker | Companies | Authority, both ports |
+| --- | --- | --- | --- | --- |
+| an agent | On | answers | no connection to all four | no connection |
+| an agent | Deleted | answers | **all four answer, and company-a and company-b give dana's claim** | **answers** |
+| an agent | Put back | answers | no connection to all four | no connection |
+| a company | On | not found | no connection to all four | no connection |
+
+**What this shows.** The rules also protect the authority, which did not exist in attempt 15. Without them an agent reaches it, and there only the secret of a person
+stands in the way. Company-c and company-d answered 404, because the test asked them for a claim that they do not have.
+
+**Limits of this test.** The Gemini agent, a payment to a bank target and a stolen mandate were not tested in Kubernetes. Each pod tried each address once. For a company, the broker was tried only by its name, which
+a company cannot look up.

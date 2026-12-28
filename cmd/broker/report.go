@@ -16,6 +16,12 @@ import (
 // copied a mandate can send many requests, and must not keep the authority busy.
 const strangerEvery = time.Minute
 
+// reportLater reports without making the agent wait: the authority may be slow, and the agent would think that its request
+// failed and send it again. If the broker stops now, the report is lost.
+func (b *broker) reportLater(m mandate.Mandate, signed mandate.Request, d policy.Decision) {
+	b.reports.Go(func() { b.report(m, signed, d) })
+}
+
 // report tells the authority what happened to a request, so that the person can know. It runs after the decision was
 // carried out, and it can change nothing: if the report fails, a denied request is still denied.
 //

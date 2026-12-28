@@ -2,7 +2,7 @@
 
 What Sayag protects, from whom, and what it does not stop. Written on 2026-12-27, for the code of commit `8bc0344`.
 The alerts for companies (`GET /alerts`) were added on the same day: P7, T15, N10 and point 4 in section 6. So was the split of signing from
-checking: section 2, T16, T17, N2, N11 and N12. The list of targets was added on 2026-12-28: T23 and N14.
+checking: section 2, T16, T17, N2, N11 and N12. The list of targets was added on 2026-12-28: T23 and N14, and later that day N15.
 
 It is for a company that thinks about putting this guard in front of its service, and for anyone who reviews the project. **This
 is a learning project, and it is not ready for real customers.** The reasons are in [section 5](#5-what-is-not-solved).
@@ -104,7 +104,7 @@ The type is from STRIDE: **S**poofing, **T**ampering, **R**epudiation, **I**nfor
 | T5 | Asks about another customer | A1, A4, A6 | I, E | The customer is the one in the mandate | `TestCustomerComesFromTheMandate` |
 | T6 | Gives itself a mandate, or approves its own request | A1, A4 | E | Both need the person's secret, which the agent does not have | Attempts 4 and 8, `TestWhoMayAnswer` |
 | T7 | Hides a second action in an allowed one | A1, A4 | T, E | Only the exact details of the action are accepted | Attempt 8, `TestExtraDetailsAreDenied` |
-| T8 | Goes to a company without the guard | A1, A4 | E | Separate networks, and network rules in Kubernetes | Attempts 3, 14 and 15, `scripts/demo.sh` |
+| T8 | Goes to a company without the guard | A1, A4 | E | Separate networks, and network rules in Kubernetes | Attempts 3, 14, 15 and 16, `scripts/demo.sh` |
 | T9 | One company acts at another | A5 | E | Each company has its own network with the broker | Attempt 8, `scripts/demo.sh`, in Docker only |
 | T10 | Writes to the person through the claim, to get a yes | A5 | S | The broker shows only three known words | `TestReadClaim` |
 | T11 | Uses a mandate after a revoke | A1, A3, A4 | E | The list is checked on every request, after all of it has arrived. No answer from the database is a no | Attempts 6 and 8, `TestRevokedWhileTheBodyArrives`, `TestDatabaseIsDown` |
@@ -144,6 +144,7 @@ The order is our opinion of the risk **if this were used with real customers**. 
 | N12 | **The authority stops, or is slow.** Then every request is denied, at every company | Medium | Nothing. It is the price of a revoke that works at once | More than one authority with a shared database |
 | N13 | **The total is smaller than it looks.** It is for one mandate and one company. Two mandates that work are two totals, and a lost database of the broker starts from zero | Medium | The program that gives a mandate says so, and names the mandate that was there before. The broker writes a line when it starts with a new database | A total for the person, counted at the authority |
 | N14 | **A false target that the person listed.** The stranger reached the person before the mandate, or broke into the real email account. Then nothing is asked | Medium | The person sees the list before they sign. For money, the limit and the total | A check of the name of the owner at the bank |
+| N15 | **A payment is done twice.** The company paid but its answer was lost, and the agent sends it again | Low | The next payment of this action waits for the person, with a warning. Nothing stops a person who says yes without checking | The company gets an id for each payment, and refuses one that it knows |
 
 Smaller limits, in no order:
 
