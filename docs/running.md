@@ -63,7 +63,7 @@ curl -s -X POST "localhost:8081/mandates/$(jq -r .id secrets/mandate.json)/revok
 ### Approve a request
 
 Leave this open in a second terminal. It shows each request that waits for dana, and on a Mac also a
-notification. Type `yes` or `no`:
+notification. Type `yes` or `no`. If a request disappears before you answer, press Enter to see the next one:
 
 ```bash
 go run ./scripts/approvals dana

@@ -112,8 +112,21 @@ func TestRequestThatStoppedWaiting(t *testing.T) {
 	refresh(t, s)
 	f.waiting = []request{cancel("two")}
 	refresh(t, s)
-	if !strings.Contains(out.String(), "no longer waits") || s.current.ID != "two" {
+	if !strings.Contains(out.String(), "no longer waits") {
 		t.Errorf("the old question is still on the screen:\n%s", out)
+	}
+	// The person was typing an answer to the first question when it disappeared.
+	s.typed("yes")
+	if len(f.answers) != 0 {
+		t.Fatalf("a yes to the old question was sent as an answer to another one: %v", f.answers)
+	}
+	refresh(t, s)
+	if s.current == nil || s.current.ID != "two" {
+		t.Fatalf("the next question is not shown:\n%s", out)
+	}
+	s.typed("yes")
+	if want := []string{"/approvals/two/approve"}; !slices.Equal(f.answers, want) {
+		t.Errorf("answers = %v, want %v", f.answers, want)
 	}
 }
 
