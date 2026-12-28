@@ -1,6 +1,8 @@
 package authority
 
 import (
+	"crypto/sha256"
+	"encoding/base64"
 	"encoding/json"
 	"errors"
 	"log"
@@ -96,15 +98,18 @@ func (a *Authority) names(method, uri string) (company, action string, ok bool) 
 func (a *Authority) checkSender(m mandate.Mandate, sent link.Attempt) string {
 	request := proof.Request{Method: sent.Method, URI: sent.URI, Body: sent.Body, Mandate: sent.Mandate}
 	now := time.Now()
-	id, until, err := proof.Verify(sent.Proof, request, m.AgentKey, now)
+	_, until, err := proof.Verify(sent.Proof, request, m.AgentKey, now)
 	if errors.Is(err, proof.ErrTime) {
-		id, until, err = proof.Verify(sent.Proof, request, m.AgentKey, now.Add(-lateReport))
+		_, until, err = proof.Verify(sent.Proof, request, m.AgentKey, now.Add(-lateReport))
 	}
 	if err != nil {
 		return err.Error()
 	}
-	// The word "report" keeps these ids apart from the ones of questions: the same request can be both.
-	first, err := a.DB.UseProof("report "+m.ID, id, until.Add(lateReport+time.Second))
+	// The whole proof, and not its id. The agent chooses the id, and the broker forgets it before we do. So an agent could
+	// use an id again, and a new request would look like one that was already reported.
+	sum := sha256.Sum256([]byte(sent.Proof))
+	// The word "report" keeps these apart from the ids of questions: the same request can be both.
+	first, err := a.DB.UseProof("report "+m.ID, base64.RawURLEncoding.EncodeToString(sum[:]), until.Add(lateReport+time.Second))
 	if err != nil {
 		log.Printf("check report: %v", err)
 		return "cannot check whether this was already reported"
