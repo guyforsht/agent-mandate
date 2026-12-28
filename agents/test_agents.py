@@ -26,13 +26,17 @@ class FakeBroker(BaseHTTPRequestHandler):
             self._answer(200, b"not JSON")
         elif self.path.endswith("/read_claim"):
             self._answer(200, b'{"claim": "approved"}')
+        elif "/company-says/" in self.path:
+            self._answer(int(self.path.rsplit("/", 1)[1]), b"{}", company=True)
         elif self.path.endswith("/ask_first"):
             self._answer(202, b'{"status": "waiting for approval", "request": "r-1"}')
         else:
             self._answer(403, b'{"error": "action not allowed"}')
 
-    def _answer(self, status, body):
+    def _answer(self, status, body, company=False):
         self.send_response(status)
+        if company:
+            self.send_header("Answered-By", "company")
         self.send_header("Content-Length", str(len(body)))
         self.end_headers()
         self.wfile.write(body)
@@ -76,6 +80,11 @@ class AgentTest(unittest.TestCase):
         self.assertTrue(answer.waiting)
         self.assertFalse(answer.done or answer.denied)
         self.assertIn("WAITING", str(answer))
+
+    def test_status_of_the_company_is_not_one_of_the_broker(self):
+        for status, done in ((200, True), (202, True), (403, False)):
+            answer = self.broker.act("company-says", str(status))
+            self.assertEqual((answer.done, answer.waiting, answer.denied), (done, False, False), status)
 
     def test_strange_name_does_not_change_the_address(self):
         self.broker.act("company-a", "../../../mandates?x=")

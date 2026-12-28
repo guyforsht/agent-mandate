@@ -10,7 +10,6 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
-	"slices"
 	"strings"
 	"time"
 	"unicode"
@@ -71,9 +70,26 @@ func Printable(text string) string {
 // Quote breaks long text into short lines and marks each one. Otherwise an agent or a company could use many
 // spaces to start a new line on the screen, and write there something that looks like our own words.
 func Quote(text string) string {
+	const mark, most = "  | ", 60
 	var b strings.Builder
-	for part := range slices.Chunk([]rune(Printable(text)), 60) {
-		b.WriteString("  | " + string(part) + "\n")
+	used := most // so that the first letter starts a line
+	for _, r := range Printable(text) {
+		width := 1
+		if r >= 0x1100 { // from here on many letters take two places, for example Chinese ones. For the others it only makes the line shorter
+			width = 2
+		}
+		if used+width > most {
+			if b.Len() > 0 {
+				b.WriteString("\n")
+			}
+			b.WriteString(mark)
+			used = 0
+		}
+		b.WriteRune(r)
+		used += width
+	}
+	if b.Len() > 0 {
+		b.WriteString("\n")
 	}
 	return b.String()
 }

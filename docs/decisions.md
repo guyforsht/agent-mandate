@@ -370,5 +370,12 @@ With a limit for one payment, an agent that may pay 100 alone could pay 99 ten t
 - **Count first, send after.** A crash in between leaves less money for the agent, and never more. The other order could pay without counting.
 - **Only a clear no gives the money back.** A 4xx status means that the company did not do it. After a 5xx or no answer nobody knows, so it stays counted. Price: after a fault the agent
   may have less than the person meant, and needs a new mandate.
+- **One function says what a status means,** `web.Result`, for the count, the log and the person. 2xx is done, 4xx is a clear no, and for anything else it is not known. Price: a
+  company that answers 5xx for a clear no leaves the person with a payment to check.
+- **What was paid before is from when the agent last asked.** Asking again updates it, and the screen says that it may be more now. We did not refuse a yes when the amount changed, because
+  then small payments of the agent would cancel every question. Price: the person can see an old amount. The total still holds.
+- **`/verify` says no to every payment, and this is not a sign of an attack.** It gets no amount.
+- **The broker marks an answer that came from the company,** with the header `Answered-By: company`. A 202 or a 403 can come from both, and only ours means that nothing was sent.
+  Price: an agent that does not read the header can still mix them up.
 - **For each action at each company, and not for all of them together.** Companies can have different currencies, and later each one may have its own broker. Price: there is no "up to 1,000 everywhere".
 - **`mandate.4` and `approval.3`,** because an older broker would not count. Price: old mandates stop working.
