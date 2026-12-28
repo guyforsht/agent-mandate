@@ -13,7 +13,7 @@ func TestToClaims(t *testing.T) {
 		Person:    "dana",
 		Agent:     "agent-1",
 		AgentKey:  make(ed25519.PublicKey, ed25519.PublicKeySize),
-		Companies: Companies{"company-a": {"read_claim": {Allow, "m", nil}}, "company-b": {"read_claim": {Allow, "m", nil}}},
+		Companies: Companies{"company-a": {"read_claim": {Allow, "m", nil, nil}}, "company-b": {"read_claim": {Allow, "m", nil, nil}}},
 		ExpiresAt: time.Date(2030, 1, 1, 0, 0, 0, 0, time.UTC),
 	}
 

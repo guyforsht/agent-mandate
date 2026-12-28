@@ -65,6 +65,7 @@ var kinds = map[string]Kind{
 	mandate.NoAmount:                                    ManyDenials,
 	mandate.OverLimit:                                   ManyDenials,
 	mandate.OverTotal:                                   ManyDenials,
+	mandate.NoTarget:                                    ManyDenials,
 	store.ErrRefused.Error():                            ManyDenials,
 	store.ErrTooManyWaiting.Error():                     ManyDenials,
 }

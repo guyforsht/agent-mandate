@@ -50,6 +50,8 @@ type grant struct {
 	Rule    string         `json:"rule"`
 	Meaning string         `json:"meaning"`
 	Limit   *mandate.Limit `json:"limit,omitempty"` // only for a payment
+	// Targets is only for an action that sends something to someone. An empty list is still sent.
+	Targets []mandate.Target `json:"targets,omitzero"`
 }
 
 // issued is a signed mandate, as the authority returns it.
@@ -149,11 +151,15 @@ func (g giver) choose(forms map[string]map[string]offer) (map[string]map[string]
 			if chosen[company] == nil {
 				chosen[company] = map[string]grant{}
 			}
+			targets, err := g.targets(o, rule)
+			if err != nil {
+				return nil, err
+			}
 			limit, err := g.limit(o, rule)
 			if err != nil {
 				return nil, err
 			}
-			chosen[company][action] = grant{rule, o.Meaning, limit}
+			chosen[company][action] = grant{rule, o.Meaning, limit, targets}
 		}
 	}
 	return chosen, nil
@@ -175,6 +181,21 @@ func (g giver) rule(o offer) (string, error) {
 
 // summary says in one line what the person agrees to.
 func summary(chosen grant, o offer) string {
+	text := ruleAndLimit(chosen, o)
+	if chosen.Targets == nil {
+		return text
+	}
+	if len(chosen.Targets) == 0 {
+		return text + ". Your list of targets is empty, so you are always warned"
+	}
+	var known []string
+	for _, t := range chosen.Targets {
+		known = append(known, terminal.Printable(t.Name)+" ("+terminal.Printable(t.Value)+")")
+	}
+	return text + ". Your list: " + strings.Join(known, ", ") + ". For any other target you are asked, with a warning"
+}
+
+func ruleAndLimit(chosen grant, o offer) string {
 	alone := chosen.Rule == "allow"
 	if chosen.Limit != nil {
 		currency := terminal.Printable(o.money().Currency)
@@ -206,8 +227,67 @@ func describe(f form.Field) string {
 		return "one of " + terminal.Printable(strings.Join(f.Values, ", "))
 	case "date":
 		return fmt.Sprintf("a date, from today until %d days from now", f.WithinDays)
+	case "target":
+		return "to whom or to where it goes, written as " + format(f)
 	default:
 		return "WARNING: something that this program does not know"
+	}
+}
+
+// format says in our words how a target is written.
+func format(f form.Field) string {
+	switch f.Format {
+	case "digits":
+		return "4 to 20 digits"
+	case "email":
+		return "an email address in small letters"
+	case "phone":
+		return "a phone number with + and the code of the country"
+	default:
+		return "WARNING: something that this program does not know"
+	}
+}
+
+// targets asks for the targets that the person knows. It returns nil if this action has none.
+func (g giver) targets(o offer, rule string) ([]mandate.Target, error) {
+	for _, field := range o.Fields {
+		if field.Type == "target" {
+			return g.list(field, rule)
+		}
+	}
+	return nil, nil
+}
+
+func (g giver) list(field form.Field, rule string) ([]mandate.Target, error) {
+	fmt.Fprintf(g.out, "To whom may it send? Type a name of your choice, a space, and then %s.\n"+
+		"You are asked about anyone who is not in this list, with a warning.\n", format(field))
+	list := []mandate.Target{} // not nil: the person was asked, and may know none
+	for {
+		fmt.Fprint(g.out, "One more, or an empty line to finish: ")
+		line, err := g.line()
+		if err != nil {
+			return nil, err
+		}
+		if line == "" {
+			if len(list) == 0 && rule == "allow" {
+				fmt.Fprintln(g.out, "To do it alone, the agent needs at least one.")
+				continue
+			}
+			return list, nil
+		}
+		words := strings.Fields(line)
+		t := mandate.Target{Name: strings.Join(words[:len(words)-1], " "), Value: words[len(words)-1]}
+		same := func(other mandate.Target) bool { return other.Name == t.Name || other.Value == t.Value }
+		switch {
+		case !mandate.ReadableName(t.Name) || !field.IsTarget(t.Value):
+			fmt.Fprintf(g.out, "Please type a short name, a space, and %s.\n", format(field))
+		case slices.ContainsFunc(list, same):
+			fmt.Fprintln(g.out, "This name or this value is already in the list.")
+		case len(list) == mandate.MaxTargets:
+			fmt.Fprintf(g.out, "There can be at most %d.\n", mandate.MaxTargets)
+		default:
+			list = append(list, t)
+		}
 	}
 }
 

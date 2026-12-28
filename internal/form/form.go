@@ -37,6 +37,14 @@ var name = regexp.MustCompile(`^[a-z][a-z0-9_]{0,39}$`)
 // companyName is what a company may be called. It is also the name of its file.
 var companyName = regexp.MustCompile(`^[a-z][a-z0-9-]{0,39}$`)
 
+// formats are the ways to write a target. Each one leaves only one way to write the same target, because a target is compared
+// with the list of the person letter by letter. A street address is not here: people write the same one in many ways.
+var formats = map[string]*regexp.Regexp{
+	"digits": regexp.MustCompile(`^[0-9]{4,20}$`),
+	"email":  regexp.MustCompile(`^[a-z0-9]([a-z0-9._+-]{0,38}[a-z0-9])?@([a-z0-9]([a-z0-9-]{0,28}[a-z0-9])?\.){1,3}[a-z]{2,20}$`),
+	"phone":  regexp.MustCompile(`^\+[1-9][0-9]{6,14}$`),
+}
+
 // rules are the words that a form may use for what happens with an action.
 var rules = map[string]policy.Outcome{"deny": policy.Deny, "ask": policy.NeedsApproval, "allow": policy.Allow}
 
@@ -60,11 +68,14 @@ type Action struct {
 // Field is one detail of an action. A company chooses the names of its fields, and each type from a short list. This is
 // how we can check the requests of a company that we never saw before.
 type Field struct {
-	Type       string       `json:"type"`                  // "text", "money", "choice" or "date"
+	Type       string       `json:"type"`                  // "text", "money", "choice", "date" or "target"
 	Currency   string       `json:"currency,omitempty"`    // of money. The agent does not send it
 	Max        money.Amount `json:"max,omitempty"`         // of money, for one request, also after a yes of the person
 	Values     []string     `json:"values,omitempty"`      // of a choice
 	WithinDays int          `json:"within_days,omitempty"` // of a date: from today until this number of days
+	// Format is how a target is written: "digits", "email" or "phone". A target says to whom or to where something goes. The
+	// person lists the ones that they know in the mandate, and they are asked about any other.
+	Format string `json:"format,omitempty"`
 }
 
 // Forms holds the form of each company, by its name. A company that is not here offers nothing.
@@ -156,7 +167,7 @@ func (a Action) validate() error {
 	if a.Fields == nil {
 		return errors.New("fields is missing. Write {} if the action has no details")
 	}
-	amounts := 0
+	amounts, targets := 0, 0
 	for field, f := range a.Fields {
 		if !name.MatchString(field) {
 			return fmt.Errorf("%q cannot be the name of a field", field)
@@ -167,6 +178,9 @@ func (a Action) validate() error {
 		if f.Type == "money" {
 			amounts++
 		}
+		if f.Type == "target" {
+			targets++
+		}
 		if f.Type == "text" && outcome == policy.Allow {
 			// We cannot check what a free text says, so only the person can.
 			return fmt.Errorf("%s is free text, so the rule cannot be allow", field)
@@ -174,6 +188,9 @@ func (a Action) validate() error {
 	}
 	if amounts > 1 { // the limit of a person is for one amount
 		return errors.New("an action can have only one field of money")
+	}
+	if targets > 1 { // the list of a person is for one target
+		return errors.New("an action can have only one target")
 	}
 	return nil
 }
@@ -204,8 +221,13 @@ func (f Field) validate() error {
 			return errors.New("a date needs within_days, from 1 to 365")
 		}
 		want.WithinDays = f.WithinDays
+	case "target":
+		if formats[f.Format] == nil {
+			return fmt.Errorf("a target needs a format from %v", slices.Sorted(maps.Keys(formats)))
+		}
+		want.Format = f.Format
 	default:
-		return fmt.Errorf("the type is %q, want text, money, choice or date", f.Type)
+		return fmt.Errorf("the type is %q, want text, money, choice, date or target", f.Type)
 	}
 	if !reflect.DeepEqual(f, want) {
 		return fmt.Errorf("something here does not belong to the type %s", f.Type)

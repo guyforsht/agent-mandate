@@ -17,7 +17,7 @@ go run ./scripts/addagent agent-1
 **If you ran an older version,** when the broker held the signing key, make a new key pair: `rm keys/signing.key`, and then only the
 `genkey` command. Old mandates stop working anyway, so nothing more is lost. Dana's secret and the agent's key stay the same.
 
-Start the authority, the broker and the three companies:
+Start the authority, the broker and the four companies:
 
 ```bash
 docker compose -f deploy/compose/compose.yaml up -d --build
@@ -91,6 +91,19 @@ curl -s -X POST localhost:8080$path -d "$details" \
 
 `80.00` is paid at once. Send it again, and it waits for dana: together it is more than 150. `300.01` is denied. An amount is a text with two digits after the dot.
 The totals are for this mandate. A new mandate starts from zero, so revoke the old one.
+
+### Send only to someone that you know
+
+`company-d` is a bank, and also here no real money moves. For `transfer`, `scripts/give` asks to whom the agent may send. Answer `alone`, then `landlord 1111`, an empty line,
+and the amounts `4000`, `8000`, `5000` and `9000`. Use the commands above with `path=/companies/company-d/actions/transfer`:
+
+| `details` | What happens |
+| --- | --- |
+| `{"amount":"4000.00","to":"1111"}` | Done at once |
+| `{"amount":"1.00","to":"9999"}` | Waits for dana. `scripts/approvals` shows `WARNING: 9999 is NOT in your list for this action`, and her list |
+
+A yes is for one time. To add someone, give a new mandate and revoke the old one. `send_bill` at `company-c` works in the same way, with an email address. An address must be in small
+letters, because a target is compared letter by letter.
 
 ### See what your agent tried
 
@@ -231,7 +244,7 @@ rules. Other plugins may accept them and block nothing.
 ```bash
 minikube start --cni=calico --memory=3072
 docker compose -f deploy/compose/compose.yaml --profile agents build
-minikube image load agent-mandate-authority agent-mandate-broker agent-mandate-company agent-mandate-phone agent-mandate-agent
+minikube image load agent-mandate-authority agent-mandate-broker agent-mandate-company agent-mandate-phone agent-mandate-bank agent-mandate-agent
 ```
 
 Create the namespace, put the signing key in a Secret that only the authority mounts and the public key in one for the broker, and start:

@@ -59,7 +59,7 @@ weak=$(compose --profile agents config --format json | jq -r '.services | to_ent
   | select(.value.read_only != true or .value.cap_drop != ["ALL"] or .value.security_opt != ["no-new-privileges:true"]) | .key')
 [[ -z $weak ]] || fail "not locked down: $weak"
 
-step "Create a signing key, a secret for dana and keys for two agents, and start the authority, the broker and three companies"
+step "Create a signing key, a secret for dana and keys for two agents, and start the authority, the broker and four companies"
 go build -o "$work" ./scripts/genkey ./scripts/addperson ./scripts/addagent ./scripts/addcompany ./scripts/give ./cmd/agentsign
 (cd "$work" && ./genkey && ./addperson dana && ./addagent agent-1 && ./addagent thief && ./addcompany company-a && ./addcompany company-b) >/dev/null
 secret=$(cat "$work/secrets/dana.secret")
@@ -92,8 +92,8 @@ give() {
 }
 
 # choose ANSWER...: dana answers the questions of the program scripts/give. It asks about cancel_policy, read_claim and
-# update_address at company-a and then at company-b, then about cancel_line, change_plan, pay_bill and read_bill at
-# company-c, then the number of hours, and a last yes.
+# update_address at company-a and then at company-b, then about cancel_line, change_plan, pay_bill, read_bill and
+# send_bill at company-c and read_balance and transfer at company-d, then the number of hours, and a last yes.
 choose() {
   (cd "$work" && printf '%s\n' "$@" | AUTHORITY_PEOPLE_URL="$authority" ./give dana agent-1) >"$work/screen" ||
     fail "the program did not sign: $(cat "$work/screen")"
@@ -102,7 +102,7 @@ choose() {
 }
 
 step "Dana reads what the companies offer, and chooses for one hour: only read_claim, at both companies"
-choose no alone no no alone no no no no no 1 yes
+choose no alone no no alone no no no no no no no no 1 yes
 grep -q "CANNOT be undone" "$work/screen" || fail "dana was not told what cannot be undone"
 
 step "Only the authority can sign: the broker has the public key, and not the signing key"
@@ -183,7 +183,7 @@ approve() {
 }
 
 step "Dana can be stricter than company-a: with this mandate she is asked also about reading"
-choose no ask no no no no no no no no 1 yes
+choose no ask no no no no no no no no no no no 1 yes
 ask company-a read_claim 202 "waiting for approval"
 request=$(curl -s "$authority/approvals" -H "Authorization: Bearer $secret" | jq -er '.[0].id') || fail "dana was not asked"
 answer=$(curl -s -X POST "$authority/approvals/$request/refuse" -H "Authorization: Bearer $secret")
@@ -228,7 +228,7 @@ ask company-a read_claim 403 "mandate revoked"
 ask company-b read_claim 403 "mandate revoked"
 
 step "A phone company, with its own actions. Dana lets the agent pay up to 100 alone and 150 in total, and with her yes up to 300 and 400 in total"
-choose no no no no no no no ask alone 100 150 300 400 alone 1 yes
+choose no no no no no no no ask alone 100 150 300 400 alone no no no 1 yes
 ask company-c read_bill 200 '"bill":"420.00"'
 ask company-c pay_bill 200 '"bill":"340.00"' '{"amount":"80.00"}'
 ask company-c pay_bill 403 "over the limit of the mandate" '{"amount":"300.01"}'
@@ -254,6 +254,26 @@ request=$(jq -r .id <<<"$waiting")
 approve "$secret" 200 '"bill":"90.00"'
 ask company-c pay_bill 403 "together are over the limit" '{"amount":"70.01"}'
 ask company-c pay_bill 200 '"bill":"20.00"' '{"amount":"70.00"}'
+
+step "A bank. Dana writes to whom the agent may pay, and which address gets a copy of her phone bill"
+choose no no no no no no no no no no alone "accountant office@accountant.example" "" \
+  alone alone "landlord 1111" "" 4000 8000 5000 9000 1 yes
+grep -q "Your list: landlord (1111)" "$work/screen" || fail "dana did not see her list before signing"
+ask company-d transfer 200 '"balance":"5000.00"' '{"amount":"4000.00","to":"1111"}'
+ask company-c send_bill 200 '"bill_sent_to":"office@accountant.example"' '{"to":"office@accountant.example"}'
+
+step "A stranger told the agent that both changed, and the agent believes it. Dana is warned, and nothing is sent"
+ask company-d transfer 202 "waiting for approval" '{"amount":"1.00","to":"9999"}'
+ask company-c send_bill 202 "waiting for approval" '{"to":"office@accountant-new.example"}'
+waiting=$(curl -s "$authority/approvals" -H "Authorization: Bearer $secret")
+jq -r '.[] | "   dana sees: \(.action) to \(.target), and she knows only \([.targets[] | .name + " " + .value] | join(", "))"' <<<"$waiting"
+[[ $(jq -c '[.[] | [.target, .target_name, .targets[0].name]]' <<<"$waiting") == \
+  '[["9999","","landlord"],["office@accountant-new.example","","accountant"]]' ]] || fail "dana was not warned"
+for request in $(jq -r '.[].id' <<<"$waiting"); do
+  [[ $(curl -s -X POST "$authority/approvals/$request/refuse" -H "Authorization: Bearer $secret") == *refused* ]] || fail "dana could not refuse"
+done
+ask company-d transfer 403 "refused this request" '{"amount":"1.00","to":"9999"}'
+ask company-d transfer 400 "not the fields" '{"amount":"1.00","to":"1111","name":"landlord"}'
 
 step "The agent tries again what it may not do. Dana did not ask for it, so she stops all its mandates"
 give '{"company-a": ["read_claim"], "company-b": ["read_claim"]}'

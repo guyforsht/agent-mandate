@@ -43,6 +43,8 @@ func TestActions(t *testing.T) {
 		{"something more", "pay_bill", `{"amount":"1.00","plan":"plus"}`, 400, "not valid", start},
 		{"change the plan", "change_plan", `{"plan":"plus","from":"2027-01-01"}`, 200, `"plan":"plus","plan_from":"2027-01-01"`, `"plan":"plus"`},
 		{"change to nothing", "change_plan", `{"from":"2027-01-01"}`, 400, "missing", start},
+		{"send the bill", "send_bill", `{"to":"office@accountant.example"}`, 200, `"bill_sent_to":"office@accountant.example"`, `"bill_sent_to":"office@accountant.example"`},
+		{"send it to nobody", "send_bill", `{}`, 400, "missing", start},
 		{"close the line", "cancel_line", ``, 200, `"line":"closed"`, `"line":"closed"`},
 		{"unknown action", "read_claim", ``, 404, "", start},
 	} {

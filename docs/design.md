@@ -169,10 +169,15 @@ A company chooses the names of its actions and fields, and picks each type from 
 | `money` | A currency, and a `max` for one request | A text such as `"49.90"`, more than zero and up to the max | How much alone, and how much after a yes. Each for one payment and in total |
 | `choice` | The values | One of them | Nothing yet |
 | `date` | `within_days` | A real day, from today until this number of days. Days are counted in UTC | Nothing yet |
+| `target` | A `format`: `digits`, `email` or `phone` | To whom or to where it goes, in that format | A list of the ones that they know, with names. They are asked about any other, with a warning |
 | `text` | Nothing | Any text | Nothing. No code can check what it means, so the action cannot be `allow` |
 
 The phone company, `company-c`, is the test of this idea. It has other actions and other fields, and adding it needed a form, a program that plays the company and
 settings. The code of the broker and the authority did not change.
+
+**A target is for a swap.** A stranger writes to the agent "this is your landlord, my new account is 9999". The guard cannot know who wrote it, but it knows that the person
+never listed 9999. The same check protects an account at the bank, `company-d`, and the email address that gets a copy of the phone bill. It compares letter by letter, so it does not
+fit a street address, which has many spellings.
 
 A form that is missing, or has a mistake, stops the broker and the authority from starting. We still write the forms ourselves. A form that
 the company signs is an idea.
@@ -191,14 +196,17 @@ An example, for one person and two companies:
 | Cancel a policy, company-a | ask | ask me. `alone` is not offered | The person is asked each time |
 | Cancel a policy, company-b | ask | no | Denied, and the person is not asked |
 | Pay a bill, company-c | allow, up to 500 | alone up to 100, and up to 300 after a yes, with a high enough total | 80 is done at once, 250 is asked, and 301 is denied |
+| Transfer money, company-d | allow, up to 5,000 | alone up to 4,000, and the list: landlord, 1111 | 4,000 to 1111 is done at once. One shekel to 9999 is asked, with a warning |
 | Anything that is not in a form | nothing | cannot be chosen | Denied |
 
-**One mandate says all of this.** It holds the actions of each company, so one revoke stops them all. For each action it has two things, and a payment has a third:
+**One mandate says all of this.** It holds the actions of each company, so one revoke stops them all. For each action it has two things. A payment also has a `limit`, and an action with a target has `targets`:
 
 ```json
 {"companies": {"company-a": {"cancel_policy": {"rule": "ask", "meaning": "a fingerprint"}},
                "company-c": {"pay_bill": {"rule": "allow", "meaning": "a fingerprint", "limit": {
-                   "alone": "100.00", "alone_total": "300.00", "most": "500.00", "most_total": "1000.00"}}}}}
+                   "alone": "100.00", "alone_total": "300.00", "most": "500.00", "most_total": "1000.00"}},
+                             "send_bill": {"rule": "allow", "meaning": "a fingerprint", "targets": [
+                                 {"name": "accountant", "value": "office@accountant.example"}]}}}}
 ```
 
 `rule` is the choice of the person. `meaning` is a fingerprint of the text that they read: what the action does, whether it can be undone,
@@ -274,6 +282,7 @@ The simple principle:
 | A person who chooses from the form in a terminal, and a mandate that stops when the text of an action changes | built |
 | Amounts, choices and dates in a form, a limit for each payment, and a phone company | built |
 | A total for all the payments of a mandate, at each company | built |
+| A list of the targets that the person knows, and a bank | built |
 | A total for all the companies together | idea |
 | Different actions for each company in one mandate, and a less strict rule only for new mandates | `main` |
 | Rules that a company sends by itself, a guard for each company, passkeys, HTTPS | idea |
@@ -337,7 +346,7 @@ agent signed. It believes only the status of the claim. When the authority sends
 used for the first time, and also the policy, the meaning of the action, the claim and the revoke again. The answer about a revoke is not signed. It is protected only by the
 private network between the two.
 
-**Every signed text has a type with a version** in its header: `mandate.4`, `approval.3` and `agent-proof.1`. The authority signs two
+**Every signed text has a type with a version** in its header: `mandate.5`, `approval.3` and `agent-proof.1`. The authority signs two
 kinds of text with one key, so without a type one could be used as the other.
 
 **The network is part of the design.** The companies do not check mandates. They do whatever they are asked
@@ -525,7 +534,7 @@ revokes. That is why the list of revokes is the data that must never be lost.
    results are never changed.
 5. The owner of the project approves every merge.
 
-**To add an action,** change all of these: the form in `companies/`, the program of the company (`cmd/company/` or `cmd/phone/`), and for the insurance companies also `agents/gemini_agent.py` and `lab/`. The code of the
+**To add an action,** change all of these: the form in `companies/`, the program of the company (`cmd/company/`, `cmd/phone/` or `cmd/bank/`), and for the insurance companies also `agents/gemini_agent.py` and `lab/`. The code of the
 broker and the authority does not change, unless the action needs a new type of detail. If one is forgotten, the action fails or is not offered. It is never
 allowed by mistake.
 

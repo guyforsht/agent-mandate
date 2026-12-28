@@ -29,11 +29,13 @@ type Request struct {
 	Meaning string
 	// Amount is the money in the details, read with our copy of the form. It is nil if there is none.
 	Amount *money.Amount
+	// Target is to whom or to where the request goes, read in the same way. It is empty if there is none.
+	Target string
 }
 
 // Check runs every check on one request, in order: the mandate is real and not expired, the
 // agent that it names signed this request, it was not revoked, and it allows this action at this
-// company, with the meaning that the person agreed to and within their limits.
+// company, with the meaning that the person agreed to and within their limits, and whether the person knows the target.
 // The returned mandate is empty if the token could not be trusted, and holds only the id if
 // it expired.
 func Check(r Request, key ed25519.PublicKey, memory Memory) (Mandate, Decision) {
@@ -58,7 +60,7 @@ func Check(r Request, key ed25519.PublicKey, memory Memory) (Mandate, Decision) 
 		return m, Decision{Reason: "mandate revoked"}
 	}
 
-	return m, m.decide(r.Company, r.Action, r.Meaning, r.Amount)
+	return m, m.decide(r.Company, r.Action, r.Meaning, r.Amount, r.Target)
 }
 
 // checkProof makes sure that the agent named in the mandate sent this request, now, for the first

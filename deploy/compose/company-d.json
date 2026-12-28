@@ -1,0 +1,6 @@
+{
+  "name": "company-d",
+  "customers": {
+    "dana": { "balance": "9000.00" }
+  }
+}

@@ -25,6 +25,8 @@ exist. Every company and customer in it is invented, and the companies here are 
 - **Lets the person choose from a list.** Each company says what an agent can do there. The person answers for each action: alone, ask me, or no.
 - **Limits the agent.** An action that the mandate does not allow never reaches the company.
 - **Limits payments.** For example: alone up to 100 each time and 300 in total, after a yes up to 500 and 1,000 in total, and never more.
+- **Warns about a swapped target.** The person lists the accounts and addresses that they know. If a stranger convinces the agent that the
+  landlord has a new account, nothing is sent before the person sees a warning.
 - **Asks before a risky action.** Cancelling a policy waits for the person's yes. The question shows what the
   agent did not say, such as an open claim.
 - **Makes a stolen mandate useless on its own.** The agent signs every request with its own key, and each signature
@@ -144,7 +146,7 @@ rules of the company disagree, the stricter one wins.
 A mandate is a JWT signed with Ed25519. For each action it has the rule that the person chose, which can be stricter than the company and never
 less strict, and a fingerprint of the text that they read. The two insurance companies know three actions: `read_claim` is allowed at once, and
 `update_address` and `cancel_policy` wait for the person. A phone company has other actions, such as `pay_bill`, and it was added with no change in the
-code of the broker. No answer within an hour is a no.
+code of the broker. A bank shows the list of known targets. No answer within an hour is a no.
 
 The whole design is in [docs/design.md](docs/design.md), and the reason and the price of each decision in
 [docs/decisions.md](docs/decisions.md).
@@ -154,6 +156,7 @@ The whole design is in [docs/design.md](docs/design.md), and the reason and the 
 - **A thief with the mandate and the agent's key is the agent,** until the mandate expires or is revoked.
 - **Allowed is not the same as intended.** The broker sees that `update_address` is allowed. It does not know whether this
   is the address that the person meant. This is the open question of the project.
+- **A new target is a question, and not a no.** A person who does not read the warning can still pay a stranger.
 - **A person is only as safe as their secret,** and an approval only as good as their attention.
 - **The authority is trusted completely.** Whoever controls it can sign any mandate. The broker cannot, but whoever controls it can send anything to
   the companies.

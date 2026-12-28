@@ -62,7 +62,7 @@ broker --(revoked? ask the person)--> authority --(signed approval)--> broker
 | `internal/detect/` | Finds signs of an attack in the log. It only reports, and never blocks |
 | `cmd/authority/` | The person's side, with the signing key. For people: `GET /forms`, `POST /mandates`, `/mandates/{id}/revoke`, `/approvals/{id}/approve` or `/refuse`, `GET /approvals`, and the reports about blocked requests: `GET /reports`, `POST /reports/close` or `/revoke`. For brokers, on another port: `POST /revocations`, `/questions`, `/attempts` |
 | `cmd/broker/` | The guard, with only the public key: `POST /verify`, `/companies/{company}/actions/{action}`, `/approvals`, and `GET /alerts` |
-| `cmd/company/`, `cmd/phone/` | The fake companies: one program that runs twice as two insurance companies, and a phone company. No real money moves |
+| `cmd/company/`, `cmd/phone/`, `cmd/bank/` | The fake companies: one program that runs twice as two insurance companies, a phone company, and a bank. No real money moves |
 | `cmd/agentsign/` | Runs next to an agent and signs its requests, because Python has no Ed25519 |
 | `agents/` | Python agents: a scripted one, and one that uses Gemini |
 | `lab/` | A local page for experiments. It holds a person's secret, so it is not part of the system |
@@ -105,6 +105,7 @@ hour is a no.
   is denied, and a proof works once.
 - A person agrees to the text of an action, and not to its name. The mandate has a fingerprint of it, and a different one is denied.
 - A payment without a limit and a total in the mandate is denied. The limit of the person for one payment can be lower than the one of the company, and never higher.
+- A target (to whom or to where something goes) that is not in the list of the mandate always waits for the person, with a warning that the authority writes. No list is a no.
 - A payment is checked against the total and saved in one step, before it is sent. It is given back only after a clear no (4xx) from the company.
 - The customer is taken from the verified mandate, never from what the agent wrote.
 - Issuing, revoking and approving need the person's credential, which the agent must never have.

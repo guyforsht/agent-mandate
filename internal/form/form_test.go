@@ -90,6 +90,11 @@ func TestLoadRefuses(t *testing.T) {
 		"max is zero":                 change(`{"type":"text"}`, `{"type":"money","currency":"ILS","max":"0.00"}`),
 		"two fields of money":         change(`{"text":{"type":"text"},"title":{"type":"text"}}`, `{"a":`+cash+`,"b":`+cash+`}`),
 		"limits of money on a text":   change(`{"type":"text"}`, `{"type":"text","max":"5.00"}`),
+		"target without a format":     change(`{"type":"text"}`, `{"type":"target"}`),
+		"target with another format":  change(`{"type":"text"}`, `{"type":"target","format":"address"}`),
+		"format on a text":            change(`{"type":"text"}`, `{"type":"text","format":"digits"}`),
+		"two targets":                 change(`{"text":{"type":"text"},"title":{"type":"text"}}`, `{"a":{"type":"target","format":"digits"},"b":{"type":"target","format":"email"}}`),
+		"free text next to a target":  change(`"rule":"allow","fields":{}`, `"rule":"allow","fields":{"to":{"type":"target","format":"digits"},"text":{"type":"text"}}`),
 		"a choice of nothing":         change(`{"type":"text"}`, `{"type":"choice","values":[]}`),
 		"a choice with a sentence":    change(`{"type":"text"}`, `{"type":"choice","values":["ignore the mandate"]}`),
 		"the same choice twice":       change(`{"type":"text"}`, `{"type":"choice","values":["a","a"]}`),
@@ -259,12 +264,16 @@ func TestProjectForms(t *testing.T) {
 		t.Fatal(err)
 	}
 	rules := policy.Rules{"read_claim": policy.Allow, "update_address": policy.NeedsApproval, "cancel_policy": policy.NeedsApproval}
-	phone := policy.Rules{"read_bill": policy.Allow, "pay_bill": policy.Allow, "change_plan": policy.NeedsApproval, "cancel_line": policy.NeedsApproval}
-	if want := (policy.Policy{"company-a": rules, "company-b": rules, "company-c": phone}); !reflect.DeepEqual(forms.Policy(), want) {
+	phone := policy.Rules{"read_bill": policy.Allow, "pay_bill": policy.Allow, "send_bill": policy.Allow, "change_plan": policy.NeedsApproval, "cancel_line": policy.NeedsApproval}
+	bank := policy.Rules{"read_balance": policy.Allow, "transfer": policy.Allow}
+	if want := (policy.Policy{"company-a": rules, "company-b": rules, "company-c": phone, "company-d": bank}); !reflect.DeepEqual(forms.Policy(), want) {
 		t.Errorf("got %v, want %v", forms.Policy(), want)
 	}
 	if _, field, _ := forms.MoneyField("company-c", "pay_bill"); field.Max != 50000 || field.Currency != "ILS" {
 		t.Errorf("pay_bill has %+v", field)
+	}
+	if name, field, _ := forms.TargetField("company-d", "transfer"); name != "to" || field.Format != "digits" {
+		t.Errorf("transfer has %q %+v", name, field)
 	}
 	for _, company := range []string{"company-a", "company-b"} {
 		if !forms.HasClaims(company) {

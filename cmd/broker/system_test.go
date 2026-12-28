@@ -94,7 +94,7 @@ func newTestBroker(t *testing.T) *system {
 		t.Fatal(err)
 	}
 	s.home.Guards = map[string]string{}
-	for _, company := range []string{"company-a", "company-b", "company-c"} {
+	for _, company := range []string{"company-a", "company-b", "company-c", "company-d"} {
 		s.home.Guards[company] = s.brokerServer.URL
 	}
 	return s

@@ -21,7 +21,7 @@ func TestVerify(t *testing.T) {
 		Person:    "dana",
 		Agent:     "agent-1",
 		AgentKey:  agentKey,
-		Companies: Companies{"company-a": {"read_claim": {Allow, "m", nil}}, "company-b": {"read_claim": {Ask, "m", nil}}},
+		Companies: Companies{"company-a": {"read_claim": {Allow, "m", nil, nil}}, "company-b": {"read_claim": {Ask, "m", nil, nil}}},
 		// JWT stores whole seconds, so drop the rest to compare later.
 		ExpiresAt: time.Now().Add(time.Hour).Truncate(time.Second),
 	}
@@ -86,11 +86,11 @@ func TestVerify(t *testing.T) {
 func TestVerifyOnlyMandates(t *testing.T) {
 	publicKey, privateKey := newKeys(t)
 	m := Mandate{ID: "m-1", Person: "dana", Agent: "agent-1", AgentKey: publicKey,
-		Companies: Companies{"company-a": {"read_claim": {Allow, "m", nil}}}, ExpiresAt: time.Now().Add(time.Hour)}
-	if _, err := Verify(signType(t, "mandate.4", jwt.SigningMethodEdDSA, m.toClaims(), privateKey), publicKey); err != nil {
+		Companies: Companies{"company-a": {"read_claim": {Allow, "m", nil, nil}}}, ExpiresAt: time.Now().Add(time.Hour)}
+	if _, err := Verify(signType(t, "mandate.5", jwt.SigningMethodEdDSA, m.toClaims(), privateKey), publicKey); err != nil {
 		t.Fatalf("a mandate: %v", err)
 	}
-	for _, typ := range []any{"approval.1", "JWT", "mandate.1", "mandate.2", "mandate.3", "mandate.5", "MANDATE.4", "", nil, 1} {
+	for _, typ := range []any{"approval.1", "JWT", "mandate.1", "mandate.2", "mandate.3", "mandate.4", "mandate.6", "MANDATE.5", "", nil, 1} {
 		got, err := Verify(signType(t, typ, jwt.SigningMethodEdDSA, m.toClaims(), privateKey), publicKey)
 		if err == nil || got.ID != "" {
 			t.Errorf("type %v: got %+v, %v, want an error", typ, got, err)

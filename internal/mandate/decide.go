@@ -20,11 +20,29 @@ const (
 	OverLimit = "the amount is over the limit of the mandate"
 )
 
+// Reasons to deny a request that sends something to someone.
+const (
+	NoTarget  = "the target is missing or not valid"
+	NoTargets = "the mandate has no list of targets for this action"
+)
+
+// NameOf returns the word of the person for a target, and false if it is not in the list. The value must be equal letter by
+// letter. A target that is written in another way is not found, and then the person is asked.
+func NameOf(targets []Target, value string) (string, bool) {
+	for _, t := range targets {
+		if value != "" && t.Value == value {
+			return t.Name, true
+		}
+	}
+	return "", false
+}
+
 // decide checks whether the mandate allows an action at a company. meaning is what the action means now, according to
 // our copy of the form, and "" if it is not there. amount is the
-// money in this request, and nil if there is none or if it cannot be read.
+// money in this request, and nil if there is none or if it cannot be read. target is to whom the
+// request goes, and "" in the same two cases.
 // It trusts the mandate, so only Check calls it, after Verify and the revocation check.
-func (m Mandate) decide(company, action, meaning string, amount *money.Amount) Decision {
+func (m Mandate) decide(company, action, meaning string, amount *money.Amount, target string) Decision {
 	if m.ID == "" || m.Person == "" || m.Agent == "" {
 		return Decision{Reason: "mandate is incomplete"}
 	}
@@ -52,6 +70,16 @@ func (m Mandate) decide(company, action, meaning string, amount *money.Amount) D
 	case *amount > grant.Limit.Most:
 		return Decision{Reason: OverLimit}
 	case *amount > grant.Limit.Alone:
+		ask = true
+	}
+	_, known = NameOf(grant.Targets, target)
+	switch {
+	case grant.Targets == nil && target == "": // nothing is sent to anyone
+	case grant.Targets == nil:
+		return Decision{Reason: NoTargets} // no list is not "to everyone"
+	case target == "":
+		return Decision{Reason: NoTarget}
+	case !known:
 		ask = true
 	}
 	if ask {

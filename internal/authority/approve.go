@@ -34,13 +34,18 @@ type Waiting struct {
 	Claim   string `json:"claim"` // from the company, through the broker
 	// What the action does, in the words of the company. It is empty if the form changed after the agent asked, and
 	// then a yes is not accepted.
-	Says      string    `json:"says"`
-	Changes   string    `json:"changes"`
-	YouLose   string    `json:"you_lose"`
-	Amount    string    `json:"amount"` // with the currency, from our copy of the form. Empty if there is no money
-	Paid      string    `json:"paid"`   // what was paid with this mandate before, according to the broker, or "unknown"
-	Total     string    `json:"total"`  // the most that this mandate allows for all the payments together
-	ExpiresAt time.Time `json:"expires_at"`
+	Says    string `json:"says"`
+	Changes string `json:"changes"`
+	YouLose string `json:"you_lose"`
+	Amount  string `json:"amount"` // with the currency, from our copy of the form. Empty if there is no money
+	Paid    string `json:"paid"`   // what was paid with this mandate before, according to the broker, or "unknown"
+	Total   string `json:"total"`  // the most that this mandate allows for all the payments together
+	// Target is to whom or to where it goes, and TargetName is the word of the person for it. A target with no name is not in the
+	// list that they signed, which is Targets. All of it comes from the signed mandate and request, and not from the broker.
+	Target     string           `json:"target"`
+	TargetName string           `json:"target_name"`
+	Targets    []mandate.Target `json:"targets"`
+	ExpiresAt  time.Time        `json:"expires_at"`
 }
 
 // handleWaiting answers GET /approvals: the requests that wait for this person.
@@ -59,7 +64,7 @@ func (a *Authority) handleWaiting(w http.ResponseWriter, r *http.Request) {
 	list := []Waiting{} // not nil, so that an empty list is [] in JSON
 	for _, q := range found {
 		var action form.Action
-		amount, total := "", ""
+		amount, total, target, targetName := "", "", "", ""
 		if a.sameMeaning(q) {
 			action = a.Forms[q.Company].Actions[q.Action]
 			if units := a.Forms.Amount(q.Company, q.Action, []byte(q.Details)); units != nil {
@@ -67,9 +72,11 @@ func (a *Authority) handleWaiting(w http.ResponseWriter, r *http.Request) {
 				amount = units.String() + " " + field.Currency
 				total = q.Total.String() + " " + field.Currency
 			}
+			target = a.Forms.Target(q.Company, q.Action, []byte(q.Details))
+			targetName, _ = mandate.NameOf(q.Targets, target)
 		}
 		list = append(list, Waiting{q.ID, q.Agent, q.Company, q.Action, q.Details, q.Claim,
-			action.Says, action.Changes, action.YouLose, amount, q.Paid, total, q.ExpiresAt})
+			action.Says, action.Changes, action.YouLose, amount, q.Paid, total, target, targetName, q.Targets, q.ExpiresAt})
 	}
 	web.WriteJSON(w, http.StatusOK, list)
 }

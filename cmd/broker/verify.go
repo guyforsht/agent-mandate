@@ -52,6 +52,9 @@ func (m memory) IsRevoked(person, id string) (bool, error) {
 // attack, see internal/detect, and an agent that asks here did nothing wrong.
 const noAmountHere = "a payment depends on the amount, so only a real request can be checked"
 
+// noTargetHere is the same for an action that sends something to someone.
+const noTargetHere = "this action depends on the target, so only a real request can be checked"
+
 type verifyRequest struct {
 	Mandate string `json:"mandate"`
 	Company string `json:"company"`
@@ -66,7 +69,7 @@ type verifyResponse struct {
 // handleVerify answers POST /verify: may this mandate do this action at this company?
 // The agent signs this request too, so a thief cannot use it to learn what a mandate allows.
 // It only answers. For an action that needs approval it says so, and the person is not asked. It gets no details, so
-// for a payment it always says no: without the amount nobody knows.
+// for a payment, and for an action with a target, it always says no: without the details nobody knows.
 func (b *broker) handleVerify(w http.ResponseWriter, r *http.Request) {
 	var req verifyRequest
 	body, err := io.ReadAll(http.MaxBytesReader(w, r.Body, web.MaxBodySize)) // all of it, because it is signed
@@ -81,8 +84,11 @@ func (b *broker) handleVerify(w http.ResponseWriter, r *http.Request) {
 	}
 
 	m, fromMandate := mandate.Check(b.signedRequest(r, body, req.Mandate, req.Company, req.Action), b.publicKey, b.memory())
-	if fromMandate.Reason == mandate.NoAmount {
+	switch fromMandate.Reason {
+	case mandate.NoAmount:
 		fromMandate.Reason = noAmountHere
+	case mandate.NoTarget:
+		fromMandate.Reason = noTargetHere
 	}
 	decision := b.logDecision(m.ID, req.Company, req.Action, b.policy.Decide(fromMandate, req.Company, req.Action))
 	web.WriteJSON(w, http.StatusOK, verifyResponse{Allowed: decision.Outcome == policy.Allow, Reason: decision.Reason})
