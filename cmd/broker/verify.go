@@ -62,7 +62,7 @@ type verifyResponse struct {
 // handleVerify answers POST /verify: may this mandate do this action at this company?
 // The agent signs this request too, so a thief cannot use it to learn what a mandate allows.
 // It only answers. For an action that needs approval it says so, and the person is not asked. It gets no details, so
-// for a payment it always says no: without the amount nobody knows.
+// for a payment, and for an action with a target, it always says no: without the details nobody knows.
 func (b *broker) handleVerify(w http.ResponseWriter, r *http.Request) {
 	var req verifyRequest
 	body, err := io.ReadAll(http.MaxBytesReader(w, r.Body, web.MaxBodySize)) // all of it, because it is signed

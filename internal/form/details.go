@@ -89,6 +89,10 @@ func (f Field) check(value string, now time.Time) error {
 		if day.Before(today) || day.After(today.AddDate(0, 0, f.WithinDays)) {
 			return errLimits
 		}
+	case "target":
+		if !f.IsTarget(value) {
+			return errWrong
+		}
 	default: // a type that Load accepts and we forgot here
 		return errWrong
 	}
@@ -117,8 +121,41 @@ func (f Forms) Amount(company, action string, body []byte) *money.Amount {
 
 // MoneyField returns the field of an action that holds money, if there is one. There is never more than one.
 func (f Forms) MoneyField(company, action string) (name string, field Field, found bool) {
+	return f.fieldOf(company, action, "money")
+}
+
+// IsTarget tells whether a value is written in the format of this target.
+func (f Field) IsTarget(value string) bool {
+	format := formats[f.Format]
+	return f.Type == "target" && format != nil && format.MatchString(value)
+}
+
+// Target returns to whom or to where a request goes, to compare it with the list in the mandate. It is "" if the action has no
+// target, and also if the target is not valid. Like Amount, it reads the text that the company receives.
+func (f Forms) Target(company, action string, body []byte) string {
+	name, field, found := f.TargetField(company, action)
+	if !found {
+		return ""
+	}
+	_, details, err := readDetails(body)
+	if err != nil {
+		return ""
+	}
+	value, _ := details[name].(string)
+	if !field.IsTarget(value) {
+		return ""
+	}
+	return value
+}
+
+// TargetField returns the field of an action that holds a target, if there is one. There is never more than one.
+func (f Forms) TargetField(company, action string) (name string, field Field, found bool) {
+	return f.fieldOf(company, action, "target")
+}
+
+func (f Forms) fieldOf(company, action, kind string) (name string, field Field, found bool) {
 	for name, field := range f[company].Actions[action].Fields {
-		if field.Type == "money" {
+		if field.Type == kind {
 			return name, field, true
 		}
 	}

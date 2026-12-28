@@ -106,7 +106,7 @@ services:
       context: ../..
       dockerfile: deploy/compose/authority.Dockerfile
     environment:
-      GUARDS: '{"company-a":"http://broker:8080","company-b":"http://broker:8080","company-c":"http://broker:8080"}'
+      GUARDS: '{"company-a":"http://broker:8080","company-b":"http://broker:8080","company-c":"http://broker:8080","company-d":"http://broker:8080"}'
     volumes:
       - authority-keys:/keys:ro
       - authority-data:/data
@@ -128,13 +128,13 @@ services:
       dockerfile: deploy/compose/broker.Dockerfile
     environment:
       AUTHORITY_URL: http://authority:8082
-      COMPANIES: '{"company-a":"http://company-a:8080","company-b":"http://company-b:8080","company-c":"http://company-c:8080"}'
+      COMPANIES: '{"company-a":"http://company-a:8080","company-b":"http://company-b:8080","company-c":"http://company-c:8080","company-d":"http://company-d:8080"}'
     volumes:
       - broker-keys:/keys:ro
       - broker-data:/data
     ports:
       - "127.0.0.1:8080:8080"
-    networks: [agents, authority, company-a, company-b, company-c]
+    networks: [agents, authority, company-a, company-b, company-c, company-d]
 
   # Two insurance companies from one image. Only the mounted file is different.
   # There is no "ports" section on purpose: this computer cannot reach them.
@@ -166,6 +166,17 @@ services:
     volumes:
       - ./company-c.json:/company.json:ro
     networks: [company-c]
+
+  # A bank, which is another program too.
+  company-d:
+    image: agent-mandate-bank
+    build:
+      context: ../..
+      dockerfile: deploy/compose/company.Dockerfile
+      args: { PROGRAM: bank }
+    volumes:
+      - ./company-d.json:/company.json:ro
+    networks: [company-d]
 
   # An agent with no AI:
   #   docker compose -f deploy/compose/compose.yaml run --rm --build scripted-agent
@@ -211,4 +222,6 @@ networks:
   company-b:
     internal: true
   company-c:
+    internal: true
+  company-d:
     internal: true

@@ -1,0 +1,22 @@
+{
+  "company": "company-d",
+  "version": 1,
+  "has_claims": false,
+  "actions": {
+    "read_balance": {
+      "says": "See how much money you have",
+      "changes": "none",
+      "rule": "allow",
+      "fields": {}
+    },
+    "transfer": {
+      "says": "Transfer money from your account to another one",
+      "changes": "irreversible",
+      "rule": "allow",
+      "fields": {
+        "amount": { "type": "money", "currency": "ILS", "max": "5000.00" },
+        "to": { "type": "target", "format": "digits" }
+      }
+    }
+  }
+}

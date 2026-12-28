@@ -5,9 +5,12 @@ import (
 	"errors"
 	"fmt"
 	"path/filepath"
+	"reflect"
 	"sync"
 	"testing"
 	"time"
+
+	"agent-mandate/internal/mandate"
 )
 
 var now = time.Unix(1_800_000_000, 0).UTC()
@@ -42,8 +45,8 @@ func TestApprovalIsAnsweredOnce(t *testing.T) {
 
 	list, err := s.Waiting("dana", now)
 	want := request("one")
-	want.ID = id
-	if err != nil || len(list) != 1 || list[0] != want {
+	want.ID, want.Targets = id, []mandate.Target{}
+	if err != nil || len(list) != 1 || !reflect.DeepEqual(list[0], want) {
 		t.Fatalf("Waiting = %+v, %v, want %+v", list, err, want)
 	}
 

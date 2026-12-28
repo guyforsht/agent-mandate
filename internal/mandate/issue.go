@@ -5,11 +5,19 @@ import (
 	"crypto/rand"
 	"errors"
 	"fmt"
+	"strings"
 	"time"
+	"unicode"
 )
 
 // MaxLifetime is the longest time a mandate can be valid.
 const MaxLifetime = 30 * 24 * time.Hour
+
+// MaxTargets is how many targets one action can have, so that a person can read them all in a question.
+const MaxTargets = 20
+
+// maxTargetName is the longest name of a target.
+const maxTargetName = 40
 
 // ErrInvalid means that the requested mandate is not acceptable.
 var ErrInvalid = errors.New("invalid mandate")
@@ -70,6 +78,9 @@ func (m Mandate) validate(now time.Time) error {
 					return fmt.Errorf("%w: the rule of %q and its limit do not say the same", ErrInvalid, action)
 				}
 			}
+			if err := grant.validateTargets(); err != nil {
+				return fmt.Errorf("%w: the targets of %q: %w", ErrInvalid, action, err)
+			}
 		}
 	}
 	if !m.ExpiresAt.After(now) {
@@ -79,4 +90,40 @@ func (m Mandate) validate(now time.Time) error {
 		return fmt.Errorf("%w: expires_at is more than 30 days away", ErrInvalid)
 	}
 	return nil
+}
+
+// validateTargets checks the list of targets, if there is one. Two equal names would make a question unclear: "landlord" could
+// be either of them.
+func (g Grant) validateTargets() error {
+	if g.Targets == nil {
+		return nil
+	}
+	if len(g.Targets) == 0 && g.Rule == Allow {
+		return errors.New("the agent may do it alone, and the list is empty")
+	}
+	if len(g.Targets) > MaxTargets {
+		return fmt.Errorf("there are more than %d", MaxTargets)
+	}
+	names, values := map[string]bool{}, map[string]bool{}
+	for _, t := range g.Targets {
+		if !ReadableName(t.Name) || t.Value == "" {
+			return fmt.Errorf("each one needs a value, and a name of 1 to %d letters with no hidden characters", maxTargetName)
+		}
+		name := strings.ToLower(t.Name)
+		if names[name] || values[t.Value] {
+			return errors.New("a name or a value is there twice")
+		}
+		names[name], values[t.Value] = true, true
+	}
+	return nil
+}
+
+// ReadableName tells whether a text can be the name of a target: short, and a person sees all of it.
+func ReadableName(name string) bool {
+	for _, r := range name {
+		if !unicode.IsPrint(r) {
+			return false
+		}
+	}
+	return strings.TrimSpace(name) == name && name != "" && len([]rune(name)) <= maxTargetName
 }

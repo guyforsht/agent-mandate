@@ -12,7 +12,7 @@ import (
 
 // tokenType is in the header of every mandate, so that no other text that we sign can be used as a
 // mandate. The number changes when an old mandate must stop working.
-const tokenType = "mandate.4"
+const tokenType = "mandate.5"
 
 // issuer is in every mandate. The name is from the time when the broker signed them.
 const issuer = "agent-mandate-broker"
@@ -43,6 +43,16 @@ type Grant struct {
 	Meaning string `json:"meaning"`
 	// Limit is there if, and only if, the action has an amount of money.
 	Limit *Limit `json:"limit,omitempty"`
+	// Targets is there if, and only if, the action sends something to someone. The person is asked about a target that is not
+	// here. An empty list means that they are always asked, and no list at all means "no".
+	Targets []Target `json:"targets,omitzero"` // omitzero keeps an empty list, and omitempty would not
+}
+
+// Target is one place or person that the agent may send to, such as an account or an email address. This package does not know
+// what the value means, and only compares it.
+type Target struct {
+	Name  string `json:"name"` // the word of the person for it. The agent never sends a name, because whoever tricked it could choose one
+	Value string `json:"value"`
 }
 
 // Limit is how much the agent may pay. Alone and Most are for one payment. The totals are for all the payments with this

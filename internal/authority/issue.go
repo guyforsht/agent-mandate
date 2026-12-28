@@ -108,6 +108,15 @@ func (a *Authority) check(chosen mandate.Companies) error {
 			if paying && grant.Limit.Most > field.Max {
 				return fmt.Errorf("%q at %q can be at most %s %s", action, company, field.Max, field.Currency)
 			}
+			_, target, sending := a.Forms.TargetField(company, action)
+			if sending != (grant.Targets != nil) {
+				return fmt.Errorf("%q at %q needs a list of targets only if it has a target, and then always", action, company)
+			}
+			for _, t := range grant.Targets {
+				if !target.IsTarget(t.Value) { // it would never be equal to what an agent may send
+					return fmt.Errorf("a target of %q at %q is not written as %s", action, company, target.Format)
+				}
+			}
 		}
 	}
 	return nil
