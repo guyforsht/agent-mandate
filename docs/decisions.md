@@ -295,6 +295,10 @@ passes each allowed or denied request to the authority, and `scripts/approvals` 
   the name of an action. The alerts of a company now name the actions, by the same rule.
 - **A failed report changes nothing.** The request is already decided. We did not block when the report fails, and did not save it to send later. Price: a report
   can be lost, and the person does not know that it is missing.
+- **Each request counts once by its whole proof, and not by the id in it.** The agent chooses the id, and the broker forgets it about 30 seconds before the authority does.
+  An agent that used an id again could hide the next request from the person. Price: none that we know of.
+- **After a question disappears, the person presses Enter before the next one.** Otherwise a "yes" that they were typing would approve a request that they did not read. Price: one
+  more key, and until then the next question waits. It is still a no if nobody answers.
 - **A mandate that is already revoked gives no report** about blocked requests, so an agent that keeps trying does not call the person again. The company still sees it in its alerts.
 - **An expired mandate gives no report,** because the expiry is checked before the signature of the agent.
 - **A request that was sent just before a "no"** can be reported a few seconds after it. If the agent does nothing else, the person does not see that last one.

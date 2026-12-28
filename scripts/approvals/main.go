@@ -201,6 +201,7 @@ type session struct {
 	current *request        // the question on the screen, if any
 	report  *report         // or the report on the screen. Never both
 	told    map[string]told // the reports that already got a notification
+	gone    bool            // the question disappeared, and the person did not press Enter yet
 	down    bool
 }
 
@@ -233,12 +234,13 @@ func (s *session) refresh() error {
 		stillWaiting = stillWaiting || s.current != nil && r.ID == s.current.ID
 	}
 	if s.current != nil && !stillWaiting {
-		fmt.Fprintln(s.out, "\nThis request no longer waits. It expired, or its mandate was revoked.")
-		s.current = nil
+		// The person may be typing "yes" right now. If the next question came at once, this yes would approve it.
+		fmt.Fprint(s.out, "\nThis request no longer waits. It expired, or its mandate was revoked. Press Enter to continue: ")
+		s.current, s.gone = nil, true
 	}
 	s.tell(reports, time.Now())
 	switch {
-	case s.current != nil || s.report != nil:
+	case s.current != nil || s.report != nil || s.gone:
 	case len(list) > 0:
 		s.show(list[0])
 	case len(reports) > 0:
@@ -392,6 +394,10 @@ func (s *session) typedReport(word string) {
 
 // typed handles one line from the person. Only whole words are an answer.
 func (s *session) typed(line string) {
+	if s.gone { // whatever it says, it is not an answer to what comes next
+		s.gone = false
+		return
+	}
 	if s.report != nil {
 		s.typedReport(strings.ToLower(strings.TrimSpace(line)))
 		return

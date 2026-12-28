@@ -2,6 +2,8 @@ package main
 
 import (
 	"crypto/ed25519"
+	"crypto/sha256"
+	"encoding/base64"
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
@@ -9,6 +11,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/golang-jwt/jwt/v5"
 
 	"agent-mandate/internal/authority"
 	"agent-mandate/internal/link"
@@ -306,6 +310,54 @@ func TestDishonestBrokerCannotBlameTheAgent(t *testing.T) {
 				t.Errorf("the report counts %d requests, want %d", got, want)
 			}
 		})
+	}
+}
+
+// The agent chooses the id of a proof. The broker forgets an id before the authority does, so an agent that uses one again
+// could make the next request look like a report that already came.
+func TestSameProofIDDoesNotHideARequest(t *testing.T) {
+	b, _, token := newReportBroker(t)
+	hash := func(text string) string {
+		sum := sha256.Sum256([]byte(text))
+		return base64.RawURLEncoding.EncodeToString(sum[:])
+	}
+	send := func(path string) *httptest.ResponseRecorder {
+		// proof.Sign always makes a new id, and a dishonest agent does not have to use it.
+		signed := jwt.NewWithClaims(jwt.SigningMethodEdDSA, jwt.MapClaims{
+			"htm": "POST", "uri": path, "body": hash(""), "ath": hash(token), "jti": "same", "iat": time.Now().Unix()})
+		signed.Header["typ"] = "agent-proof.1"
+		text, err := signed.SignedString(agentPrivate)
+		if err != nil {
+			t.Fatal(err)
+		}
+		req := newAgentRequest(path, "Bearer "+token, "")
+		req.Header.Set(proof.Header, text)
+		rec := httptest.NewRecorder()
+		b.routes().ServeHTTP(rec, req)
+		return rec
+	}
+	reported := func(count int) { // a report may come a moment after the answer
+		t.Helper()
+		var found []store.Attempt
+		for end := time.Now().Add(3 * time.Second); time.Now().Before(end); time.Sleep(5 * time.Millisecond) {
+			var err error
+			if found, err = b.home.DB.Attempts("dana"); err != nil {
+				t.Fatal(err)
+			}
+			if len(found) == count {
+				return
+			}
+		}
+		t.Fatalf("the authority heard about %d requests, want %d", len(found), count)
+	}
+	wantAnswer(t, send(readPath), 200, "")
+	reported(1)
+	b.db = newTestStore(t) // like a minute later, when the broker does not remember the id any more
+	wantAnswer(t, send(cancelPath), 403, "action not allowed")
+	reported(2)
+	want := []authority.Tried{{Company: "company-a", Action: "cancel_policy", Count: 1}}
+	if r := oneReport(t, b); !slices.Equal(r.Blocked, want) {
+		t.Errorf("blocked = %+v, want %+v", r.Blocked, want)
 	}
 }
 
